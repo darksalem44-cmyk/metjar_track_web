@@ -80,7 +80,7 @@ export default function AlertsPage() {
         }
         onBack={() => router.pop()}
         action={
-          <div className="flex items-center gap-2">
+          <>
             <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal className="w-4 h-4" />
               قواعد التنبيهات
@@ -95,7 +95,7 @@ export default function AlertsPage() {
                 تحديد الكل كمقروء
               </Button>
             )}
-          </div>
+          </>
         }
       />
 

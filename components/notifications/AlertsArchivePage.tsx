@@ -138,7 +138,7 @@ export default function AlertsArchivePage() {
         }
         onBack={() => router.pop()}
         action={
-          <div className="flex items-center gap-2">
+          <>
             <Button variant="outline" size="sm" onClick={() => router.push({ name: 'alerts' })}>
               <Bell className="w-4 h-4" />
               التنبيهات الحية
@@ -156,7 +156,7 @@ export default function AlertsArchivePage() {
                 طباعة / PDF
               </Button>
             )}
-          </div>
+          </>
         }
       />
 

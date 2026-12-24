@@ -110,20 +110,18 @@ export default function ActivityTrendsPage() {
         }
         onBack={() => router.pop()}
         action={
-          <div className="flex items-center gap-2">
-            {totals.total > 0 && (
-              <>
-                <Button variant="outline" size="sm" onClick={exportCsv}>
-                  <FileSpreadsheet className="w-4 h-4" />
-                  CSV
-                </Button>
-                <Button variant="outline" size="sm" onClick={printReport}>
-                  <Printer className="w-4 h-4" />
-                  طباعة / PDF
-                </Button>
-              </>
-            )}
-          </div>
+          totals.total > 0 && (
+            <>
+              <Button variant="outline" size="sm" onClick={exportCsv}>
+                <FileSpreadsheet className="w-4 h-4" />
+                CSV
+              </Button>
+              <Button variant="outline" size="sm" onClick={printReport}>
+                <Printer className="w-4 h-4" />
+                طباعة / PDF
+              </Button>
+            </>
+          )
         }
       />
 

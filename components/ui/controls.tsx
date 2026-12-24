@@ -361,8 +361,8 @@ export function PageHeader({
   trailing?: React.ReactNode;
 }) {
   return (
-    <div className="anim-fade flex items-center justify-between gap-3 mb-5">
-      <div className="flex items-center gap-3 min-w-0">
+    <div className="anim-fade flex flex-wrap items-center gap-3 mb-5 sm:flex-nowrap">
+      <div className="flex flex-1 items-center gap-3 min-w-0">
         {onBack && (
           <button
             type="button"
@@ -391,10 +391,9 @@ export function PageHeader({
           {subtitle && <p className="text-[12px] text-[var(--text-secondary)] truncate mt-0.5">{subtitle}</p>}
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        {trailing}
-        {action}
-      </div>
+      {trailing && <div className="flex items-center gap-2 shrink-0">{trailing}</div>}
+      {/* أزرار بنصوص: سطر تحت العنوان على الهاتف حتى لا تزيحه */}
+      {action && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">{action}</div>}
     </div>
   );
 }
