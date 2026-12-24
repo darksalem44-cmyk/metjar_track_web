@@ -287,7 +287,7 @@ set search_path = public
 as $$
   select array_remove(array[
     case when coalesce(btrim(s.contact_name), '') = '' or length(s.contact_name) > 120 then 'contact_name' end,
-    case when regexp_replace(coalesce(s.phone, ''), '[\s()-]', '', 'g') !~ '^\+?\d{7,15}$' then 'phone' end,
+    case when regexp_replace(translate(coalesce(s.phone, ''), '٠١٢٣٤٥٦٧٨٩', '0123456789'), '[\s().-]', '', 'g') !~ '^\+?\d{7,15}$' then 'phone' end,
     case when cardinality(s.trendsy_category_ids) = 0 then 'categories' end,
     case when s.trendsy_market_id is null and length(coalesce(btrim(s.address), '')) not between 1 and 200 then 'place' end
   ], null);
