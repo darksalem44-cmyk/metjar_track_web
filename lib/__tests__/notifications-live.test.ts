@@ -37,6 +37,13 @@ describe('fetchAdminAlertsResult', () => {
     });
   });
 
+  it('من لا يعرض تغيّر السعر لا يُنزَّل له سجل المنتجات', async () => {
+    answer('activity_events', { data: [{ ...edited, id: 'ev-trend' }] });
+    answer('profiles', { data: [] });
+    expect((await fetchAdminAlertsResult({ prices: false })).alerts).toHaveLength(1);
+    expect(queries.filter((query) => argsOf(query, 'in')?.[0] === 'entity_id')).toEqual([]);
+  });
+
   it('بلا أحداث: قائمة فارغة باستعلام واحد', async () => {
     answer('activity_events', { data: [] });
     expect(await fetchAdminAlertsResult({ limit: 80 })).toEqual({ alerts: [], truncated: false });
@@ -64,11 +71,15 @@ describe('fetchAdminAlertsResult', () => {
   });
 
   describe('سجل الأسعار', () => {
-    const edits = Array.from({ length: 100 }, (_, i) => ({ ...edited, id: `e${i}`, entity_id: `p${i}` }));
+    /** أحداث لا يعرفها اختبار سابق: السعر السابق لكل حدث يُحفظ في الذاكرة. */
+    const editsOf = (name: string) =>
+      Array.from({ length: 100 }, (_, i) => ({ ...edited, id: `${name}${i}`, entity_id: `p${i}` }));
     const historyOf = (i: number) => ({ data: [{ ...added, entity_id: `p${i}` }] });
+    const historyQueries = () =>
+      queries.filter((query) => argsOf(query, 'in')?.[0] === 'entity_id').map((query) => argsOf(query, 'in')?.[1] as string[]);
 
     it('يُقرأ من الأحدث، وبدفعات لا يتجاوز رابطها حد الخادم', async () => {
-      answer('activity_events', { data: edits }, historyOf(0), historyOf(99));
+      answer('activity_events', { data: editsOf('a') }, historyOf(0), historyOf(99));
       answer('profiles', { data: [] });
       const { alerts } = await fetchAdminAlertsResult({ limit: 100 });
       const history = queries.filter((query) => argsOf(query, 'in')?.[0] === 'entity_id');
@@ -81,11 +92,29 @@ describe('fetchAdminAlertsResult', () => {
     });
 
     it('تعذّر دفعة لا يُسقط مقارنة الباقي', async () => {
-      answer('activity_events', { data: edits }, { error: { message: 'boom' } }, historyOf(99));
+      answer('activity_events', { data: editsOf('b') }, { error: { message: 'boom' } }, historyOf(99));
       answer('profiles', { data: [] });
       const { alerts } = await fetchAdminAlertsResult({ limit: 100 });
       expect(alerts).toHaveLength(100);
       expect(alerts.filter((alert) => alert.rule === 'product_price_changed')).toHaveLength(1);
+    });
+
+    it('الاستطلاع التالي لا يعيد تنزيل السجل: الجديد وما تعذّر وحدهما', async () => {
+      const poll = async (events: object[], ...history: object[]) => {
+        resetSupabase();
+        answer('activity_events', { data: events }, ...history);
+        answer('profiles', { data: [] });
+        const { alerts } = await fetchAdminAlertsResult({ limit: 100 });
+        return alerts.filter((alert) => alert.rule === 'product_price_changed').map((alert) => alert.id);
+      };
+      const events = editsOf('c').slice(0, 90);
+      expect(await poll(events, historyOf(0), { error: { message: 'boom' } })).toEqual(['c0']);
+      expect(await poll(events, historyOf(85))).toEqual(['c0', 'c85']);
+      expect(historyQueries()).toEqual([events.slice(80).map((e) => e.entity_id)]);
+      expect(await poll(events)).toEqual(['c0', 'c85']);
+      expect(historyQueries()).toEqual([]);
+      expect(await poll([{ ...edited, id: 'c-new', entity_id: 'p0' }, ...events], historyOf(0))).toEqual(['c-new', 'c0', 'c85']);
+      expect(historyQueries()).toEqual([['p0']]);
     });
   });
 });

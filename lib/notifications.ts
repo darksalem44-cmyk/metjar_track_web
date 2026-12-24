@@ -520,6 +520,8 @@ export interface FetchAlertsOptions {
   /** عدد الأيام التي تُقرأ للخلف */
   days?: number;
   limit?: number;
+  /** false لمن يعدّ الأحداث ولا يعرض تغيّر السعر، فلا يُنزَّل سجل المنتجات. */
+  prices?: boolean;
 }
 
 /** أوسع نافذة بحث عن اللقطة السابقة لمنتج، لتبقى مقارنة السعر دقيقة. */
@@ -544,11 +546,19 @@ async function fetchActors(ids: Iterable<string>): Promise<Map<string, AlertActo
   return new Map(people.map((p) => [p.id, { fullName: p.full_name ?? '', role: p.role ?? undefined }]));
 }
 
-/** لقطات المنتجات منذ since. ما تعذّر جلبه يبقى تعديلاً عادياً بدل أن تفشل القائمة. */
-async function fetchProductHistory(productIds: Iterable<string>, since: Date): Promise<PriceHistoryRow[]> {
-  const pages = await Promise.all(
-    chunkIds(productIds).map((chunk) =>
-      supabase
+/** ما قبل الحدث لا يتغيّر بعد وقوعه، فلا يُعاد تنزيل السجل مع كل استطلاع (كل دقيقة تقريباً). */
+const knownPrices = new Map<string, PriceSnapshot | undefined>();
+
+/** سعر كل منتج معدَّل قبل تعديله، من لقطاته منذ since. ما تعذّر جلبه يبقى تعديلاً عادياً حتى القراءة التالية. */
+async function fetchPreviousPrices(
+  rows: AlertEventRow[],
+  since: Date,
+): Promise<Record<string, PriceSnapshot | undefined>> {
+  const edits = rows.filter((r) => r.entity_type === 'product' && r.event_action === 'updated' && r.entity_id);
+  const unknown = edits.filter((r) => !knownPrices.has(r.id));
+  await Promise.all(
+    chunkIds(unknown.map((r) => r.entity_id!)).map(async (chunk) => {
+      const { data } = await supabase
         .from('activity_events')
         .select('entity_id, event_at, details')
         .eq('entity_type', 'product')
@@ -556,10 +566,13 @@ async function fetchProductHistory(productIds: Iterable<string>, since: Date): P
         .gte('event_at', since.toISOString())
         // الأحدث أولاً: عند بلوغ السقف تسقط اللقطات الأبعد عن الأحداث
         .order('event_at', { ascending: false })
-        .limit(HISTORY_ROWS),
-    ),
+        .limit(HISTORY_ROWS);
+      if (!data) return;
+      const previous = previousPricesByEvent(unknown, data as PriceHistoryRow[]);
+      for (const r of unknown) if (chunk.includes(r.entity_id!)) knownPrices.set(r.id, previous[r.id]);
+    }),
   );
-  return pages.flatMap(({ data }) => (data ?? []) as PriceHistoryRow[]);
+  return Object.fromEntries(edits.map((r) => [r.id, knownPrices.get(r.id)]));
 }
 
 export interface AlertsFetchResult {
@@ -586,16 +599,13 @@ export async function fetchAdminAlertsResult(opts: FetchAlertsOptions = {}): Pro
   const rows = truncated ? fetched.slice(0, limit) : fetched;
 
   const actorIds = rows.flatMap((r) => r.actor_id ?? []);
-  const productIds = rows
-    .filter((r) => r.entity_type === 'product' && r.event_action === 'updated')
-    .flatMap((r) => r.entity_id ?? []);
   const historySince = new Date(since.getTime() - PRICE_HISTORY_DAYS * 24 * 60 * 60 * 1000);
-  const [actors, history] = await Promise.all([
+  const [actors, previousPrices] = await Promise.all([
     fetchActors(actorIds),
-    fetchProductHistory(productIds, historySince),
+    opts.prices === false ? {} : fetchPreviousPrices(rows, historySince),
   ]);
 
-  return { alerts: buildAlerts(rows, { actors, previousPrices: previousPricesByEvent(rows, history) }), truncated };
+  return { alerts: buildAlerts(rows, { actors, previousPrices }), truncated };
 }
 
 // ─────────────── تصدير وطباعة التقرير ───────────────

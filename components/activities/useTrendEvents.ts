@@ -11,7 +11,7 @@ const TREND_DAYS = TREND_WEEKS * 7 + 7;
 export function useTrendEvents(): Loaded<AlertsFetchResult> {
   return useLoad<AlertsFetchResult>(
     'trends',
-    (apply) => fetchAdminAlertsResult({ days: TREND_DAYS, limit: 500 }).then(apply),
+    (apply) => fetchAdminAlertsResult({ days: TREND_DAYS, limit: 500, prices: false }).then(apply),
     'تعذّر تحميل الاتجاهات',
   );
 }
