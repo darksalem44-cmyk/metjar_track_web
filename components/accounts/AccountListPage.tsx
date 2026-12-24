@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useKeptState } from '@/components/keptState';
 import { useRouter } from '@/components/RouterContext';
 import { countAccounts, fetchAccounts, fetchAllAccounts, updateAccountActive } from '@/lib/data/accounts';
 import type { AccountFilter, ActorWithProfile } from '@/lib/types';
@@ -31,8 +32,8 @@ type AccountChanges = Partial<Pick<ActorWithProfile, 'isActive' | 'canEdit' | 'c
 export default function AccountListPage({ role }: { role: 'employee' | 'merchant' }) {
   const router = useRouter();
   const { roles, title, them, one, none } = PAGE_TEXT[role];
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<AccountFilter>('all');
+  const [search, setSearch] = useKeptState('search', '');
+  const [filter, setFilter] = useKeptState<AccountFilter>('filter', 'all');
   const [addOpen, setAddOpen] = useState(false);
   const [activeTarget, setActiveTarget] = useState<ActorWithProfile | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<ActorWithProfile | null>(null);

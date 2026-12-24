@@ -20,7 +20,7 @@ const index = indexReference({
   categories: [
     {
       id: 'shirts', slug: 'shirts', rootId: 'shirts', nameAr: 'قمصان', pathAr: 'قمصان', depth: 0, sort: 1, isLeaf: true, isActive: true,
-      fields: [{ code: 'model', level: 'product', required: false }],
+      fields: [{ code: 'model', level: 'product', required: false }, { code: 'brand', level: 'product', required: false }],
     },
   ],
   attributes: [], units: [], markets: [],
@@ -76,6 +76,57 @@ describe('حفظ تعديل منتج عدّله زميل بعد فتح النم�
 
     vi.clearAllMocks();
     expect((await save({ imageUrls: ['a.jpg', 'mine.jpg'] }, { images_url: [] })).imageUrls).toEqual(['mine.jpg']);
+  });
+});
+
+describe('الأصناف والخصائص تُدمج واحداً واحداً', () => {
+  const key = (n: number) => option.key.replace(/1$/, String(n));
+  const [small, medium] = [{ ...option, name: 'صغير' }, { ...option, key: key(2), name: 'وسط', price: 120 }];
+  const sized = mapProduct({ ...row, trendsy_category_id: 'shirts', options: [small, medium] });
+  /** يحفظ ما غيّره المستخدم في نموذج فُتح على from. */
+  async function saveFrom(from: typeof sized, change: (draft: ProductDraft) => Partial<ProductDraft>, theirs: object) {
+    vi.mocked(fetchProductById).mockResolvedValue(mapProduct({ ...row, trendsy_category_id: 'shirts', ...theirs }));
+    const opened = productToDraft(from);
+    const draft = { ...opened, ...change(opened) };
+    const input = draftToInput(draft, { storeId: 's1', category: index.category(draft.trendsyCategoryId), previousCategoryId: from.trendsyCategoryId });
+    await saveProductEdit(input, from, index);
+    return vi.mocked(updateProduct).mock.lastCall![1];
+  }
+  const priceOf = (name: string, price: string) => (draft: ProductDraft) => ({ options: draft.options.map((o) => (o.name === name ? { ...o, price } : o)) });
+
+  it('سعر صنف عندي لا يحذف صنفاً أضافه زميل، ولا كمية كتبها على غيره', async () => {
+    const large = { ...option, key: key(3), name: 'كبير', price: 150, sku: 'BAR-1' };
+    const sent = await saveFrom(sized, priceOf('صغير', '95'), { options: [{ ...small, sku: 'S' }, { ...medium, stock_qty: 7 }, large] });
+    expect(sent.options.map((o) => [o.name, o.price, o.stockQty, o.sku])).toEqual([['صغير', 95, null, 'S'], ['وسط', 120, 7, null], ['كبير', 150, null, 'BAR-1']]);
+  });
+
+  it('صنف حذفه أحدهما لا يعود، وصنف أضفته يبقى، ولا يصبح المنتج بلا أصناف', async () => {
+    const added = await saveFrom(sized, (d) => ({ options: [d.options[0], { ...d.options[1], key: key(4), name: 'جديد' }] }), { options: [medium] });
+    expect(added.options.map((o) => o.name)).toEqual(['جديد']);
+    const emptied = await saveFrom(sized, (d) => ({ options: [d.options[0]] }), { options: [medium] });
+    expect(emptied.options.map((o) => o.name)).toEqual(['صغير']);
+  });
+
+  it('تغيير التصنيف وحده لا يعيد أسعار الزميل القديمة', async () => {
+    const sent = await saveFrom(sized, () => ({ trendsyCategoryId: '' }), { options: [{ ...small, price: 90 }, { ...medium, price: 110 }] });
+    expect(sent.options.map((o) => o.price)).toEqual([90, 110]);
+    expect(sent.trendsyCategoryId).toBeNull();
+  });
+
+  it('خاصيتان ملأهما اثنان في التصنيف نفسه تبقيان', async () => {
+    const sent = await saveFrom(sized, () => ({ attributes: [{ code: 'model', text: 'X1 ' }] }), { options: [small, medium], attributes: [{ code: 'brand', text: 'zara' }] });
+    expect(sent.attributes).toEqual([{ code: 'brand', text: 'zara' }, { code: 'model', text: 'X1' }]);
+  });
+
+  it.each([
+    ['منتج قديم مفاتيح أصنافه مولّدة', mapProduct({ ...row, trendsy_category_id: 'shirts', options: [] })],
+    ['منتج له أصناف محفوظة', mapProduct({ ...row, trendsy_category_id: 'shirts' })],
+  ])('سعر خاطئ وصل وضاع ردّه ثم أُعيد: يُكتب السعر الصحيح (%s)', async (_name, from) => {
+    vi.mocked(updateProduct).mockRejectedValueOnce('تعذّر الاتصال بالخادم');
+    const price = (value: string) => (draft: ProductDraft) => ({ options: [{ ...draft.options[0], price: value }] });
+    await expect(saveFrom(from, price('10'), from.options.length ? {} : { options: [] })).rejects.toBe('تعذّر الاتصال بالخادم');
+    const sent = await saveFrom(from, price('100'), { options: [{ ...option, price: 10 }] });
+    expect(sent.options.map((o) => o.price)).toEqual([100]);
   });
 });
 

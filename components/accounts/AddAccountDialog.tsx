@@ -89,6 +89,7 @@ export default function AddAccountDialog({
     <Modal
       open={open}
       onClose={closeAll}
+      busy={saving}
       title={created ? 'تم إنشاء الحساب' : `إضافة ${role === 'merchant' ? 'تاجر' : 'موظف'}`}
     >
       {created ? (

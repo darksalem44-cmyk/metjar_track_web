@@ -4,7 +4,7 @@ import { translateError } from '@/lib/constants';
 import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
 import { normalizePhone } from '@/lib/format';
 import { cacheBump } from '@/lib/cache';
-import { changedColumns, insertOnce, positionColumns, textColumn, type Row } from './base';
+import { changedColumns, insertOnce, positionColumns, textColumn, updateUnchanged, type Row } from './base';
 
 /** الأعمدة التي يقرؤها mapBranch — بدل سحب كل أعمدة الجدول. */
 const BRANCH_SELECT =
@@ -129,16 +129,14 @@ export async function createBranch(
   return outdated ? updateBranch(id, input, mapBranch(saved)) : mapBranch(saved);
 }
 
-/** current: الفرع كما هو محفوظ الآن. تُرسل عندها الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
-export async function updateBranch(id: string, input: BranchInput, current?: Branch): Promise<Branch> {
-  const columns = current ? changedColumns(toRow(input), toRow(current)) : toRow(input);
-  if (current && !columns) return current;
-  const row = { ...columns, updated_at: new Date().toISOString() };
-  const { data, error } = await supabase.from('branches').update(row).eq('id', id).select(BRANCH_SELECT).single();
-  if (error) throw translateError(error);
+/** current: الفرع كما هو محفوظ الآن. تُرسل الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
+export async function updateBranch(id: string, input: BranchInput, current: Branch): Promise<Branch> {
+  const changed = changedColumns(toRow(input), toRow(current));
+  if (!changed) return current;
+  const saved = await updateUnchanged('branches', id, current.updatedAt, changed, BRANCH_SELECT);
   cacheBump('stores');
   cacheBump('branches');
-  return mapBranch(data);
+  return mapBranch(saved);
 }
 
 /** استدعاء RPC للحذف (تعطيل ناعم) مع تأكيد اسم الفرع. */

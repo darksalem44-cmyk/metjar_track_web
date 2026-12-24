@@ -213,17 +213,15 @@ export async function updateAccountActive(id: string, isActive: boolean): Promis
   await updateAccount(id, { is_active: isActive }, 'تعذّر تحديث حالة الحساب — تأكد من الصلاحيات');
 }
 
-export async function updateAccountPermissions(
-  id: string,
-  canEdit: boolean,
-  canDelete: boolean,
-): Promise<void> {
+/** الصلاحية غير المعطاة (undefined) تبقى كما هي في الخادم. */
+export async function updateAccountPermissions(id: string, canEdit?: boolean, canDelete?: boolean): Promise<void> {
   await updateAccount(id, { can_edit: canEdit, can_delete: canDelete }, 'لا تملك صلاحية تعديل هذا الحساب');
 }
 
+/** ما غاب منهما لا يُكتب. */
 export interface AccountDetailsInput {
-  fullName: string;
-  isActive: boolean;
+  fullName?: string;
+  isActive?: boolean;
 }
 
 /** يحدّث بيانات المستخدم من المدير: الاسم وحالة التفعيل (البريد لا يُعدَّل بعد الإنشاء). */

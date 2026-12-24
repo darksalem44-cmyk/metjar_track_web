@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLocalStorage } from '../../__tests__/helpers/storage';
 
 /** باني استعلام وهمي يسجّل كل استدعاء ويعيد النتيجة التالية عند انتظاره. */
 const calls: [string, unknown[]][] = [];
@@ -25,7 +26,7 @@ const argsOf = (name: string) => calls.filter(([n]) => n === name).map(([, args]
 const reference = [
   { data: [{ id: 'c1', slug: 's', root_id: 'c1', name_ar: 'أ', path_ar: 'أ', depth: 0, sort: 1, is_leaf: true, is_active: true, fields: [] }] },
   { data: [{ code: 'colour', label_ar: 'اللون', type: 'select', unit: null, options: [{ code: 'red', label: 'أحمر', color: null }] }] },
-  { data: [{ code: 'g', dimension: 'mass', symbol: 'غ', name_ar: 'غرام', sort: 1 }] },
+  { data: [{ code: 'g', dimension: 'mass', symbol: 'غ', name_ar: 'غرام', sort: 1, is_active: true }] },
   { data: [{ id: 'm', code: 'M', slug: 'm', name_ar: 'سوق', kind: 'souk', governorate: null, sort: 1, is_active: true }] },
 ];
 
@@ -34,6 +35,8 @@ beforeEach(() => {
   results = [];
   vi.resetModules();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('المتاجر والفروع', () => {
   const store = {
@@ -44,7 +47,10 @@ describe('المتاجر والفروع', () => {
   it('التعديل لا يلمس موقع الموظف ولا الحقول التي لم تُرسل', async () => {
     const { updateStore } = await import('../stores');
     results = [{ data: { id: '1' } }];
-    await updateStore('1', store);
+    await updateStore('1', store, {
+      id: '1', name: 'اسم قديم', phone: '0933', openAt: '09:00:00', isBranch: false, coverImageUrls: ['a.jpg'], customFields: {},
+      createdBy: 'u', createdAt: '', updatedAt: 'read', contactName: 'سامر', trendsyCategoryIds: ['c1'], closedDays: [],
+    });
     const [row] = argsOf('update')[0] as [Record<string, unknown>];
     expect(row).not.toHaveProperty('user_latitude');
     expect(row).not.toHaveProperty('user_longitude');
@@ -66,8 +72,32 @@ describe('المتاجر والفروع', () => {
   it('تعديل الفرع لا يلمس موقع الموظف', async () => {
     const { updateBranch } = await import('../branches');
     results = [{ data: { id: '1' } }];
-    await updateBranch('1', { ...store, storeId: 's', isActive: true });
+    await updateBranch('1', { ...store, storeId: 's', isActive: true }, {
+      id: '1', storeId: 's', name: 'اسم قديم', openAt: '', isActive: true, coverImageUrls: [], customFields: {},
+      createdBy: 'u', createdAt: '', updatedAt: 'read',
+    });
+    expect(argsOf('update')[0][0]).toMatchObject({ name: 'متجر', phone: '0944123456' });
     expect(argsOf('update')[0][0]).not.toHaveProperty('user_latitude');
+  });
+
+  it('صف عدّله زميل بين القراءة والكتابة لا يُكتب فوقه، ومن لا يملك التعديل يصله سببه', async () => {
+    const { CHANGED_MEANWHILE } = await import('../base');
+    const { updateBranch } = await import('../branches');
+    const read = {
+      id: 'b1', storeId: 's', name: 'المزة', openAt: '', isActive: true, coverImageUrls: ['a.jpg'], customFields: {},
+      createdBy: 'u', createdAt: '', updatedAt: '2026-12-01T10:00:00.123456+00:00',
+    };
+    const save = () => updateBranch('b1', { ...read, coverImageUrls: ['a.jpg', 'mine.jpg'] }, read);
+    results = [{ data: null }, { data: { updated_at: '2026-12-01T10:00:01+00:00' } }];
+    await expect(save()).rejects.toBe(CHANGED_MEANWHILE);
+    expect(argsOf('eq').slice(0, 2)).toEqual([['id', 'b1'], ['updated_at', read.updatedAt]]);
+
+    results = [{ data: null }, { data: { updated_at: read.updatedAt } }];
+    await expect(save()).rejects.toBe('العنصر غير موجود، أو ليس لديك صلاحية عليه');
+    results = [{ data: null }, { data: null }];
+    await expect(save()).rejects.toBe('العنصر غير موجود، أو ليس لديك صلاحية عليه');
+    results = [{ data: null }, { error: { message: 'Failed to fetch' } }];
+    await expect(save()).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
   });
 
   it('فشل القراءة يُرمى، والغياب null', async () => {
@@ -221,6 +251,33 @@ describe('المنتجات', () => {
     await expect(deleteProduct('p')).rejects.toBe('المنتج غير موجود');
     results = [{ error: { message: 'Failed to fetch' } }];
     await expect(deleteProduct('p')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+  });
+
+  it('كل كتابة على المنتجات تُسقط نسخ المنتجات ونسخ صفحة المتجر المحفوظة', async () => {
+    const { cacheGet, cacheKey, cacheSet } = await import('../../cache');
+    const { createProduct, deleteProduct } = await import('../products');
+    const { assignTrendsyCategory } = await import('../trendsy');
+    const writes = {
+      إضافة: async () => {
+        results = [...reference, { data: { id: 'p' } }];
+        await createProduct(input, 'u', 'p');
+      },
+      تعديل: () => update({ name: 'اسم آخر' }, []),
+      حذف: async () => {
+        results = [{ data: [{ id: 'p' }] }];
+        await deleteProduct('p');
+      },
+      ربط: async () => {
+        results = [{ data: 1 }];
+        await assignTrendsyCategory({ storeId: 's', category: '', trendsyCategoryId: 'c', overwrite: false });
+      },
+    };
+    for (const [name, write] of Object.entries(writes)) {
+      stubLocalStorage();
+      for (const domain of ['products', 'stores']) cacheSet(cacheKey(domain, 'x'), 'قديم');
+      await write();
+      expect([cacheGet(cacheKey('products', 'x')), cacheGet(cacheKey('stores', 'x'))], name).toEqual([null, null]);
+    }
   });
 
   it('القائمة تحمل اسم المتجر', async () => {

@@ -75,6 +75,33 @@ export function changedColumns(next: Row, saved: Row): Row | null {
   return changed.length > 0 ? Object.fromEntries(changed) : null;
 }
 
+/** حفظ سبقه تعديل آخر بعد قراءة الصف. النموذج يقرأ ويدمج من جديد مع كل حفظ، فتكفي إعادة المحاولة. */
+export const CHANGED_MEANWHILE = 'تغيّرت البيانات المحفوظة قبل لحظات. احفظ مرة أخرى';
+
+/** يكتب الأعمدة المتغيّرة إن بقي الصف كما قُرئ. صف عُدّل بعد القراءة (updated_at غير readAt) لا يُلمس ويُرمى CHANGED_MEANWHILE. */
+export async function updateUnchanged(
+  table: 'stores' | 'branches' | 'products',
+  id: string,
+  readAt: string,
+  changed: Row,
+  columns: string,
+): Promise<Row> {
+  const { data, error } = await supabase
+    .from(table)
+    .update({ ...changed, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('updated_at', readAt)
+    .select(columns)
+    .maybeSingle();
+  if (error) throw translateError(error);
+  if (data) return data;
+
+  // لم يُكتب شيء: الصف تغيّر، أو لا يملك المستخدم تعديله، أو حُذف
+  const latest = await supabase.from(table).select('updated_at').eq('id', id).maybeSingle();
+  if (latest.error) throw translateError(latest.error);
+  throw latest.data && latest.data.updated_at !== readAt ? CHANGED_MEANWHILE : translateError({ code: 'PGRST116' });
+}
+
 /** ما أُرسل بكل معرّف لم يصل تأكيد إدراجه، أو null إن اختلفت محاولاته. */
 const unconfirmed = new Map<string, string | null>();
 

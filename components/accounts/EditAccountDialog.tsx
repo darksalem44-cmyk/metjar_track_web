@@ -10,6 +10,7 @@ import { TextField } from '@/components/ui/fields';
 import { Modal } from '@/components/ui/modals';
 import { AccountDialogHeader } from './AccountParts';
 import ActiveConfirmDialog from './ActiveConfirmDialog';
+import { ifChanged } from './ifChanged';
 
 /** تعديل الاسم وحالة التفعيل. يُركَّب عند الفتح، فتبدأ حقوله من بيانات الحساب. */
 export default function EditAccountDialog({
@@ -42,7 +43,10 @@ export default function EditAccountDialog({
   const save = async () => {
     setSaving(true);
     try {
-      await updateAccountDetails(account.id, { fullName, isActive });
+      await updateAccountDetails(account.id, {
+        fullName: ifChanged(fullName, account.fullName),
+        isActive: ifChanged(isActive, account.isActive),
+      });
       toastSuccess('تم تحديث بيانات المستخدم');
       onSaved();
     } catch (e) {
@@ -54,7 +58,7 @@ export default function EditAccountDialog({
 
   return (
     <>
-      <Modal open onClose={onClose} title="تعديل بيانات المستخدم">
+      <Modal open onClose={onClose} busy={saving} title="تعديل بيانات المستخدم">
         <div className="space-y-4">
           <AccountDialogHeader account={account} />
           <TextField

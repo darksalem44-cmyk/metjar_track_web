@@ -6,7 +6,17 @@ import { effectiveOptions, legacyColumns, parseOptions, sameOptions, serialiseOp
 import { parseValues, serialiseValues } from '@/lib/trendsy/values';
 import { indexReference, type TrendsyLabels } from '@/lib/trendsy/reference';
 import type { ReadinessFilter } from '@/lib/trendsy/missing';
-import { changedColumns, containsPattern, COUNT_TTL_MS, insertOnce, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import {
+  changedColumns,
+  containsPattern,
+  COUNT_TTL_MS,
+  insertOnce,
+  resolvePage,
+  updateUnchanged,
+  type PageParams,
+  type PageResult,
+  type Row,
+} from './base';
 import { getTrendsyReferenceState, loadTrendsyReference } from './trendsyReference';
 
 /** الأعمدة التي يقرؤها mapProduct — تمنع سحب JSON كامل لكل منتج في كل صفحة. */
@@ -225,6 +235,12 @@ function toRow(input: ProductInput): Row {
   };
 }
 
+/** المنتجات، وصفحتا المتجر والفرع: محفوظتان تحت stores وفيهما بطاقات المنتجات وعددها وجاهزيتها. */
+export function bumpProducts(): void {
+  cacheBump('products');
+  cacheBump('stores');
+}
+
 /** معرّفات المنتجات التي أُنشئت في هذه الجلسة أو تُنشأ الآن. */
 const createdIds = new Set<string>();
 
@@ -239,7 +255,7 @@ export async function createProduct(input: ProductInput, createdBy: string, id: 
   try {
     const row = { ...toRow(input), ...(await optionColumns(input.options)), id, created_by: createdBy };
     const { saved, outdated } = await insertOnce('products', row, PRODUCT_COLUMNS);
-    cacheBump('products');
+    bumpProducts();
     // ما كُتب بعد المحاولة التي وصلت تعديلٌ على ما حُفظ فيها
     return outdated ? await updateProduct(id, input, mapProduct(saved)) : mapProduct(saved);
   } catch (error) {
@@ -258,18 +274,16 @@ export async function updateProduct(id: string, input: ProductInput, current: Pr
   }
   if (Object.keys(row).length === 0) return current;
 
-  row.updated_at = new Date().toISOString();
-  const { data, error } = await supabase.from('products').update(row).eq('id', id).select(PRODUCT_COLUMNS).single();
-  if (error) throw translateError(error);
-  cacheBump('products');
-  return mapProduct(data);
+  const saved = await updateUnchanged('products', id, current.updatedAt, row, PRODUCT_COLUMNS);
+  bumpProducts();
+  return mapProduct(saved);
 }
 
 /** يرمي السبب إن لم يُحذف شيء، فلا تُحذف صور منتج باقٍ. */
 export async function deleteProduct(productId: string): Promise<void> {
   const { data, error } = await supabase.from('products').delete().eq('id', productId).select('id');
   if (error) throw translateError(error);
-  cacheBump('products');
+  bumpProducts();
   // صف يراه المستخدم ولا يملك حذفه تتخطاه قاعدة البيانات بلا خطأ
   if (data.length === 0) throw (await fetchProductById(productId)) ? 'لا تملك صلاحية حذف هذا المنتج' : 'المنتج غير موجود';
 }

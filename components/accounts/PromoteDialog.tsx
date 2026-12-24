@@ -36,7 +36,7 @@ export default function PromoteDialog({
   };
 
   return (
-    <Modal open onClose={onClose} title="ترقية إلى مدير">
+    <Modal open onClose={onClose} busy={saving} title="ترقية إلى مدير">
       <div className="space-y-4">
         <AccountDialogHeader account={account} />
         <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-surface)] p-3">

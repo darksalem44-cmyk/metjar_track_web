@@ -12,6 +12,7 @@ import {
   positionColumns,
   resolvePage,
   textColumn,
+  updateUnchanged,
   type PageParams,
   type PageResult,
   type Row,
@@ -208,16 +209,14 @@ export async function createStore(
   return outdated ? updateStore(id, input, mapStore(saved)) : mapStore(saved);
 }
 
-/** current: المتجر كما هو محفوظ الآن. تُرسل عندها الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
-export async function updateStore(id: string, input: StoreInput, current?: Store): Promise<Store> {
-  const columns = current ? changedColumns(toRow(input), toRow(current)) : toRow(input);
-  if (current && !columns) return current;
-  const row = { ...columns, updated_at: new Date().toISOString() };
-  const { data, error } = await supabase.from('stores').update(row).eq('id', id).select(STORE_COLUMNS).single();
-  if (error) throw translateError(error);
+/** current: المتجر كما هو محفوظ الآن. تُرسل الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
+export async function updateStore(id: string, input: StoreInput, current: Store): Promise<Store> {
+  const changed = changedColumns(toRow(input), toRow(current));
+  if (!changed) return current;
+  const saved = await updateUnchanged('stores', id, current.updatedAt, changed, STORE_COLUMNS);
   cacheBump('stores');
   cacheBump('products'); // تصنيفات المتجر جزء من جاهزية منتجاته
-  return mapStore(data);
+  return mapStore(saved);
 }
 
 export async function deleteStore(storeId: string, confirmationName: string): Promise<void> {
