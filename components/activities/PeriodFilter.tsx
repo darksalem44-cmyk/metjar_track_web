@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import FilterPills from '@/components/accounts/FilterPills';
+import { useKeptState } from '@/components/keptState';
 import { TextField } from '@/components/ui/fields';
 import { periodOptions } from '@/lib/constants';
 import { localDate } from '@/lib/format';
@@ -26,7 +27,7 @@ export interface PeriodState {
 }
 
 export function usePeriod(initial: ActivityPeriod): PeriodState {
-  const [selection, setSelection] = useState<PeriodSelection>({ key: initial, customFrom: '', customTo: '' });
+  const [selection, setSelection] = useKeptState<PeriodSelection>('period', { key: initial, customFrom: '', customTo: '' });
   const range = useMemo(() => resolvePeriod(selection, new Date()), [selection]);
   return { selection, setSelection, range, id: periodId(selection), label: periodLabel(selection) };
 }

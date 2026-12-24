@@ -54,12 +54,23 @@ beforeEach(() => {
   shown = { ...state };
   loads = {};
   page = undefined;
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
   vi.clearAllMocks();
 });
 afterEach(async () => {
   await page?.unmount();
   vi.unstubAllGlobals();
 });
+
+const openSettings = async () => {
+  page = await mount(
+    <ProfileProvider profile={manager}>
+      <AlertSettingsModal open onClose={() => {}} />
+    </ProfileProvider>,
+  );
+  return page.page;
+};
 
 describe('AlertsPage', () => {
   it('عدد المكتوم والمخفي بالقواعد', () => {
@@ -82,14 +93,14 @@ describe('AlertSettingsModal', () => {
     mutedActors: hours.map((h, i) => ({ id: `u${i}`, name: `مستخدم ${i}`, until: new Date(Date.now() + h * HOUR).toISOString() })),
   });
 
-  it('الكتم المنتهي: «منذ» مرة واحدة', () => {
+  it('الكتم المنتهي: «منذ» مرة واحدة', async () => {
     shown = { ...state, settings: mutedUntil(-3) };
-    expect(textOf(<AlertSettingsModal open onClose={() => {}} />)).toContain('يوجد كتم منتهٍ منذ 3 ساعات — يمكنك إزالته');
+    expect((await openSettings()).textContent).toContain('يوجد كتم منتهٍ منذ 3 ساعات — يمكنك إزالته');
   });
 
-  it('المدة المتبقية بصيغة عددها', () => {
+  it('المدة المتبقية بصيغة عددها', async () => {
     shown = { ...state, settings: mutedUntil(2, 5, 12, 24, 48, 24 * 7) };
-    const text = textOf(<AlertSettingsModal open onClose={() => {}} />);
+    const text = (await openSettings()).textContent;
     expect([...text.matchAll(/ينتهي خلال (.+?)إلغاء الكتم/g)].map((m) => m[1])).toEqual([
       'ساعتين', '5 ساعات', '12 ساعة', 'يوم واحد', 'يومين', '7 أيام',
     ]);
@@ -97,18 +108,8 @@ describe('AlertSettingsModal', () => {
 });
 
 it('«الوضع الافتراضي» يسأل في نافذة التطبيق، ولا يعيد شيئاً قبل التأكيد', async () => {
-  vi.stubGlobal('requestAnimationFrame', () => 0);
-  vi.stubGlobal('cancelAnimationFrame', () => {});
-  const open = async () => {
-    page = await mount(
-      <ProfileProvider profile={manager}>
-        <AlertSettingsModal open onClose={() => {}} />
-      </ProfileProvider>,
-    );
-    return page.page;
-  };
   shown = { ...state, settings: { ...state.settings, mutedActors: [{ id: 'u9', name: 'سامر', until: null }] } };
-  const body = await open();
+  const body = await openSettings();
   await body.button('الوضع الافتراضي').fire('onClick');
   expect(body.textContent).toContain('إعادة كل إعدادات التنبيهات');
   await body.button('إلغاء').fire('onClick');

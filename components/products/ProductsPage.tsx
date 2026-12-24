@@ -6,6 +6,7 @@ import { LoadError } from '@/components/accounts/AccountParts';
 import { useDebounced } from '@/components/accounts/useDebounced';
 import { useLoad } from '@/components/accounts/useLoad';
 import { useIsMounted } from '@/components/forms/useIsMounted';
+import { useKeptState } from '@/components/keptState';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter, type View } from '@/components/RouterContext';
 import { PickerField } from '@/components/trendsy/FieldParts';
@@ -51,9 +52,9 @@ export default function ProductsPage({ scope, status }: { scope: Scope; status?:
   const isMerchant = profile.role === 'merchant';
   const allStores = scope.type === 'all';
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useKeptState('search', '');
   const query = useDebounced(search.trim());
-  const [store, setStore] = useState<PickedStore | null>(null);
+  const [store, setStore] = useKeptState<PickedStore | null>('store', null);
   const [picker, setPicker] = useState<'filter' | 'add' | null>(null);
   const [opening, setOpening] = useState(false);
   const isOpen = useIsMounted();

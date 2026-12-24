@@ -4,6 +4,9 @@ import React, { createContext, useContext, useState, useCallback, useMemo, useEf
 import { isReadinessFilter, type ReadinessFilter } from '@/lib/trendsy/missing';
 import type { ProductDraft } from '@/lib/trendsy/draft';
 import type { ActivityActorRole } from '@/lib/types';
+import { discardUnsavedChanges, hasUnsavedChanges } from './forms/unsavedChanges';
+import { KEPT_KEY } from './keptState';
+import { ConfirmDialog } from './ui/modals';
 
 /** حقول «تصدير إلى ترندسي» كما كُتبت. */
 export interface ExportInputs {
@@ -232,16 +235,20 @@ const HISTORY_KEY = 'mtStack';
 
 export function parentView(view: View): View | null {
   switch (view.name) {
-    case 'store-details':
-    case 'store-qr':
     case 'store-form':
+      return view.storeId ? { name: 'store-details', storeId: view.storeId } : { name: 'stores-list' };
+    case 'store-details':
     case 'branches':
       return { name: 'stores-list' };
+    case 'store-qr':
     case 'category-map':
       return { name: 'store-details', storeId: view.storeId };
     case 'trendsy-export':
       return view.storeId ? { name: 'store-details', storeId: view.storeId } : { name: 'store-product-stats' };
     case 'branch-form':
+      return view.branchId
+        ? { name: 'branch-details', storeId: view.storeId, branchId: view.branchId }
+        : { name: 'branches', storeId: view.storeId };
     case 'branch-details':
       return { name: 'branches', storeId: view.storeId };
     case 'products':
@@ -250,6 +257,7 @@ export function parentView(view: View): View | null {
         return { name: 'branch-details', storeId: view.scope.storeId, branchId: view.scope.branchId };
       return null;
     case 'product-form':
+      if (view.productId) return { name: 'product-details', productId: view.productId };
       return view.branchId
         ? { name: 'branch-details', storeId: view.storeId, branchId: view.branchId }
         : { name: 'store-details', storeId: view.storeId };
@@ -281,53 +289,69 @@ export function RouterProvider({ initial, children }: { initial: View; children:
     return [v ? withSavedDraft(v, saved?.at(-1)) : initial];
   });
   const stackRef = useRef(stack);
+  /** انتقال من نموذج فيه ما لم يُحفظ، ينتظر جواب المستخدم. */
+  const [held, setHeld] = useState<(() => void) | null>(null);
 
   const apply = useCallback((next: View[]) => {
     stackRef.current = next;
     setStack(next);
+    setHeld(null);
+  }, []);
+
+  const leave = useCallback((move: () => void) => {
+    if (hasUnsavedChanges()) setHeld(() => move);
+    else move();
   }, []);
 
   const push = useCallback(
-    (view: View) => {
-      const next = [...stackRef.current, view];
-      apply(next);
-      window.history.pushState({ [HISTORY_KEY]: next }, '', viewToPath(view));
-    },
-    [apply],
+    (view: View) =>
+      leave(() => {
+        const next = [...stackRef.current, view];
+        apply(next);
+        window.history.pushState({ [HISTORY_KEY]: next }, '', viewToPath(view));
+      }),
+    [apply, leave],
   );
 
-  const pop = useCallback(() => {
-    // زر الرجوع في التطبيق = زر الرجوع في المتصفح (يعيد كامل المكدس السابق)
-    const current = stackRef.current;
-    if (current.length > 1) {
-      window.history.back();
-      return;
-    }
-    // مكدس من عنصر واحد (فتح مباشر أو تحديث صفحة): انزل إلى الشاشة الأب
-    const parent = parentView(current[current.length - 1]);
-    if (!parent) return;
-    const next = [parent];
-    apply(next);
-    window.history.replaceState({ [HISTORY_KEY]: next }, '', viewToPath(parent));
-  }, [apply]);
+  const pop = useCallback(
+    () =>
+      leave(() => {
+        // زر الرجوع في التطبيق = زر الرجوع في المتصفح (يعيد كامل المكدس السابق)
+        const current = stackRef.current;
+        if (current.length > 1) {
+          window.history.back();
+          return;
+        }
+        // مكدس من عنصر واحد (فتح مباشر أو تحديث صفحة): انزل إلى الشاشة الأب
+        const parent = parentView(current[current.length - 1]);
+        if (!parent) return;
+        const next = [parent];
+        apply(next);
+        window.history.replaceState({ [HISTORY_KEY]: next }, '', viewToPath(parent));
+      }),
+    [apply, leave],
+  );
 
   const replace = useCallback(
     (view: View) => {
       const next = [...stackRef.current.slice(0, -1), view];
       apply(next);
-      window.history.replaceState({ [HISTORY_KEY]: next }, '', viewToPath(view));
+      // تغيير فلتر في العنوان لا يُنسي القائمة بحثها
+      const kept = window.history.state?.[KEPT_KEY];
+      window.history.replaceState({ [HISTORY_KEY]: next, ...(kept && { [KEPT_KEY]: kept }) }, '', viewToPath(view));
     },
     [apply],
   );
 
   const reset = useCallback(
-    (view: View) => {
-      // التنقل من الشريط الجانبي يبدأ مكدساً جديداً كإدخال تاريخ جديد
-      const next = [view];
-      apply(next);
-      window.history.pushState({ [HISTORY_KEY]: next }, '', viewToPath(view));
-    },
-    [apply],
+    (view: View) =>
+      leave(() => {
+        // التنقل من الشريط الجانبي يبدأ مكدساً جديداً كإدخال تاريخ جديد
+        const next = [view];
+        apply(next);
+        window.history.pushState({ [HISTORY_KEY]: next }, '', viewToPath(view));
+      }),
+    [apply, leave],
   );
 
   useEffect(() => {
@@ -339,6 +363,13 @@ export function RouterProvider({ initial, children }: { initial: View; children:
     }
 
     const onPop = (e: PopStateEvent) => {
+      if (hasUnsavedChanges()) {
+        // المتصفح انتقل قبل أن يسأل: يعود النموذج إلى السجل، والرجوع بعد الموافقة يصل إلى حيث انتقل
+        const current = stackRef.current;
+        window.history.pushState({ [HISTORY_KEY]: current }, '', viewToPath(current[current.length - 1]));
+        setHeld(() => () => window.history.back());
+        return;
+      }
       const st = (e.state as Record<string, View[] | undefined> | null)?.[HISTORY_KEY];
       if (Array.isArray(st) && st.length > 0) {
         apply(st);
@@ -363,5 +394,22 @@ export function RouterProvider({ initial, children }: { initial: View; children:
     if (stack.length > 0) window.scrollTo({ top: 0 });
   }, [stack]);
 
-  return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
+  return (
+    <RouterContext.Provider value={value}>
+      {children}
+      <ConfirmDialog
+        open={!!held}
+        title="تجاهل التغييرات؟"
+        message="ما كتبته لم يُحفظ بعد، وسيضيع إن غادرت."
+        confirmText="تجاهل"
+        cancelText="متابعة التعديل"
+        onClose={() => setHeld(null)}
+        onConfirm={() => {
+          discardUnsavedChanges();
+          setHeld(null);
+          held?.();
+        }}
+      />
+    </RouterContext.Provider>
+  );
 }

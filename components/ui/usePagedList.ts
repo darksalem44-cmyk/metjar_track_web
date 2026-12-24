@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useKeptState } from '@/components/keptState';
 import { cachedLoad, cacheKey } from '@/lib/cache';
 
 interface PageResult<T> {
@@ -41,7 +42,7 @@ export interface PagedList<T> {
  * يُهمَل ولا يستبدل نتيجة أحدث، والعدد يتبع نفس الاستعلام.
  */
 export function usePagedList<T>({ domain, query, pageSize, fetchPage, fetchCount, errorText }: Options<T>): PagedList<T> {
-  const [target, setTarget] = useState({ query, page: 0 });
+  const [target, setTarget] = useKeptState('page', { query, page: 0 });
   const [reloads, setReloads] = useState(0);
   const [result, setResult] = useState<(PageResult<T> & { key: string }) | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
@@ -92,7 +93,7 @@ export function usePagedList<T>({ domain, query, pageSize, fetchPage, fetchCount
   const settled = result?.key === pageKey || failure?.key === pageKey;
   const total = count?.key === queryKey ? count.total : null;
 
-  const goToPage = useCallback((next: number) => setTarget({ query, page: Math.max(0, next) }), [query]);
+  const goToPage = useCallback((next: number) => setTarget({ query, page: Math.max(0, next) }), [query, setTarget]);
   const reload = useCallback(() => setReloads((n) => n + 1), []);
 
   return {

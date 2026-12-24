@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { branchDraft, branchInput } from '@/components/branches/branchDraft';
 import { storeDraft, storeInput } from '@/components/stores/storeDraft';
 import type { Branch, Store } from '@/lib/types';
-import { entityDraft, entityErrors, entityImages, entityWarnings } from '../entityDraft';
+import { draftImages, entityDraft, entityErrors, entityImages, entityWarnings } from '../entityDraft';
 
 const shared = {
   id: 'x',
@@ -113,6 +113,9 @@ describe('المحافظ', () => {
     const input = storeInput({ ...draft, shamcash: { ...draft.shamcash, enabled: false } }, store);
     expect(input).toMatchObject({ shamcashWalletId: undefined, shamcashQrImageUrl: undefined, paymeraQrImageUrl: 'stores/q2.jpg' });
     expect(entityImages(input)).not.toContain('stores/q1.jpg');
+    const kept = draftImages({ ...draft, logoImageUrl: 'stores/logo.jpg', shamcash: { ...draft.shamcash, enabled: false } });
+    expect(kept).toEqual(expect.arrayContaining(['stores/q2.jpg', 'stores/logo.jpg']));
+    expect(kept).not.toContain('stores/q1.jpg');
   });
 });
 
@@ -128,7 +131,7 @@ describe('entityErrors', () => {
   it('الهاتف من 7 إلى 15 رقماً، واسم الشخص المسؤول حتى 120 حرفاً', () => {
     expect(check({ phone: '+963 (944) 123-456', contactName: ` ${'م'.repeat(119)}🙂 ` })).toBeNull();
     expect(check({ phone: '1234567890123456', contactName: 'م'.repeat(121) })).toEqual({
-      phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرف',
+      phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرفاً',
     });
   });
 
@@ -136,10 +139,10 @@ describe('entityErrors', () => {
     const opened = storeDraft({ ...store, phone: '0944123456 / 0933123456', contactName: 'م'.repeat(130) });
     const renamed = { ...opened, name: 'النور الجديد' };
     expect(entityErrors(renamed, 'اسم المتجر', opened)).toBeNull();
-    expect(entityWarnings(renamed, opened)).toEqual({ phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرف' });
+    expect(entityWarnings(renamed, opened)).toEqual({ phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرفاً' });
 
     const changed = { ...opened, phone: '12', contactName: 'م'.repeat(121) };
-    expect(entityErrors(changed, 'اسم المتجر', opened)).toEqual({ phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرف' });
+    expect(entityErrors(changed, 'اسم المتجر', opened)).toEqual({ phone: 'رقم الهاتف غير صحيح', contactName: 'حتى 120 حرفاً' });
     expect(entityWarnings(changed, opened)).toEqual({});
     expect(entityWarnings(storeDraft(store), storeDraft(store))).toEqual({});
   });

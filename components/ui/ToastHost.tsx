@@ -11,13 +11,13 @@ export default function ToastHost() {
     return subscribeToasts(setItems);
   }, []);
 
-  if (items.length === 0) return null;
-
+  // الحاوية موجودة قبل أول رسالة، وإلا لا يعلنها قارئ الشاشة
   return (
-    <div className="fixed top-4 inset-x-0 z-[100] flex flex-col items-center gap-2 px-4 pointer-events-none">
+    <div aria-live="polite" className="fixed top-4 inset-x-0 z-[100] flex flex-col items-center gap-2 px-4 pointer-events-none">
       {items.map((item) => (
         <div
           key={item.id}
+          role={item.type === 'error' ? 'alert' : undefined}
           className={`anim-enter pointer-events-auto flex items-center gap-3 rounded-[14px] border px-3.5 py-2.5 shadow-[var(--shadow-lg)] max-w-md w-full ${
             item.type === 'error'
               ? 'bg-[var(--error-surface)] border-[var(--error)]/35'

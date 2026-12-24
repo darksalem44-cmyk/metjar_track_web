@@ -35,7 +35,7 @@ export default function InstallPrompt() {
   };
 
   return (
-    <div className="fixed bottom-20 lg:bottom-6 inset-x-4 lg:inset-x-auto lg:end-6 z-[90] lg:max-w-sm">
+    <div className="fixed bottom-20 lg:bottom-6 inset-x-4 lg:inset-x-auto lg:end-6 z-[60] lg:max-w-sm">
       <div className="flex items-start gap-3 card p-4 shadow-lg">
         <span className="grid place-items-center w-10 h-10 rounded-xl bg-[var(--primary-surface)] text-[var(--primary)] shrink-0">
           <Download className="w-5 h-5" />

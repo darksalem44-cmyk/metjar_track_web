@@ -3,6 +3,8 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Store, Lock, Mail, Eye, EyeOff, AlertCircle, BarChart3, Bell } from 'lucide-react';
+import { Button } from '@/components/ui/controls';
+import { Modal } from '@/components/ui/modals';
 import { translateError } from '@/lib/constants';
 import { toastError } from '@/lib/toast';
 import { emailValidator } from '@/lib/utils';
@@ -111,7 +113,7 @@ export default function AuthPage({ onSignedIn }: { onSignedIn: () => Promise<voi
         </div>
 
         {error && (
-          <div className="anim-fade mb-5 p-3.5 rounded-[12px] flex items-start gap-2.5 text-[12px] font-medium leading-relaxed bg-[var(--error-surface)] border border-[var(--error)]/30 text-[var(--error)]">
+          <div role="alert" className="anim-fade mb-5 p-3.5 rounded-[12px] flex items-start gap-2.5 text-[12px] font-medium leading-relaxed bg-[var(--error-surface)] border border-[var(--error)]/30 text-[var(--error)]">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -209,30 +211,17 @@ export default function AuthPage({ onSignedIn }: { onSignedIn: () => Promise<voi
           </a>
         </div>
 
-        {showForgot && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="modal-scrim absolute inset-0" onClick={() => setShowForgot(false)} />
-            <div className="modal-panel relative w-full sm:w-auto max-w-sm rounded-t-[20px] sm:rounded-[20px] p-5">
-              <div className="flex items-start gap-3">
-                <span className="grid place-items-center w-10 h-10 rounded-full bg-[var(--warning-surface)] text-[var(--warning)] border border-[var(--warning)]/25 shrink-0">
-                  <AlertCircle className="w-5 h-5" />
-                </span>
-                <div>
-                  <h3 className="text-[14px] font-bold text-[var(--text)]">نسيت كلمة المرور؟</h3>
-                  <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mt-1">
-                    تواصل مع المدير لإعادة تعيين كلمة المرور الخاصة بك.
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowForgot(false)}
-                className="btn-quiet w-full mt-4 py-2.5 rounded-[12px] text-[var(--text)] text-[13px] font-semibold"
-              >
-                حسناً، فهمت
-              </button>
-            </div>
-          </div>
-        )}
+        <Modal
+          open={showForgot}
+          onClose={() => setShowForgot(false)}
+          title="نسيت كلمة المرور؟"
+          maxWidth={384}
+          footer={<Button onClick={() => setShowForgot(false)}>حسناً، فهمت</Button>}
+        >
+          <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+            تواصل مع المدير لإعادة تعيين كلمة المرور الخاصة بك.
+          </p>
+        </Modal>
         </div>
       </div>
     </div>

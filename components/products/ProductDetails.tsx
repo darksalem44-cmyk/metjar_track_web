@@ -117,8 +117,7 @@ export default function ProductDetails({ productId }: { productId: string }) {
         title="حذف المنتج"
         confirmText="حذف"
         loading={deleting}
-        // إغلاقها أثناء الحذف يبدو إلغاءً له، وهو مستمر
-        onClose={deleting ? () => {} : () => setShowDelete(false)}
+        onClose={() => setShowDelete(false)}
         onConfirm={confirmDelete}
       >
         <p className="text-[13px] text-[var(--text-secondary)]">

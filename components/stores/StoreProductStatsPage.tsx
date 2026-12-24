@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { LoadError } from '@/components/accounts/AccountParts';
 import { useLoad } from '@/components/accounts/useLoad';
+import { useKeptState } from '@/components/keptState';
 import { useRouter } from '@/components/RouterContext';
 import { Button, CenteredSpinner, EmptyState, PageHeader, StatCard } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
@@ -107,9 +108,9 @@ const dateInputClass =
 
 export default function StoreProductStatsPage() {
   const router = useRouter();
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<StatsSort>({ key: 'total', ascending: false });
-  const [range, setRange] = useState(NO_RANGE);
+  const [search, setSearch] = useKeptState('search', '');
+  const [sort, setSort] = useKeptState<StatsSort>('sort', { key: 'total', ascending: false });
+  const [range, setRange] = useKeptState('range', NO_RANGE);
 
   const rangeInvalid = !!range.from && !!range.to && range.from > range.to;
   const rangeKey = (range.from || range.to) && !rangeInvalid ? `${range.from}|${range.to}` : '';
@@ -157,7 +158,7 @@ export default function StoreProductStatsPage() {
 
   /** الضغط على العمود نفسه يعكس الترتيب؛ عمود جديد يبدأ بالأكبر، والاسم أبجدياً. */
   const sortBy = (key: StatsColumn) =>
-    setSort((s) => ({ key, ascending: s.key === key ? !s.ascending : key === 'storeName' }));
+    setSort({ key, ascending: sort.key === key ? !sort.ascending : key === 'storeName' });
 
   const openProducts = (storeId: string, status: ReadinessFilter) =>
     router.push({ name: 'products', scope: { type: 'store', storeId }, status });

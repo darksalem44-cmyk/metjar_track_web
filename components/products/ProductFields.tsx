@@ -8,7 +8,7 @@ import { CategoryAutocomplete, SelectField, TextArea, TextField } from '@/compon
 import { ImagePicker } from '@/components/ui/images';
 import { currencyLabels, currencyOptions } from '@/lib/constants';
 import { numericInput } from '@/lib/format';
-import { DESCRIPTION_MAX, MAX_IMAGES, type OptionDraft } from '@/lib/trendsy/draft';
+import { DESCRIPTION_MAX, MAX_IMAGES, type OptionDraft, type OptionErrors } from '@/lib/trendsy/draft';
 import type { CurrencyCode } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { PLACE_UNSET, type ProductFormState } from './useProductDraft';
@@ -98,7 +98,7 @@ export function BestSellerField({ form }: FieldProps) {
   return (
     <ToggleTile
       title="الأكثر مبيعاً"
-      subtitle="يظهر في قسم المنتجات المميزة"
+      subtitle="تظهر شارة على بطاقة المنتج"
       checked={form.draft.isBestSeller}
       onChange={(isBestSeller) => form.change({ isBestSeller })}
     />
@@ -137,7 +137,7 @@ export function CurrencyField({ form }: FieldProps) {
       label="العملة"
       value={currency}
       onChange={(e) => form.change({ currency: e.target.value as CurrencyCode })}
-      hint={currency === 'SYP' ? undefined : 'ترندسي يقبل الليرة السورية فقط، ستُحوَّل عند التصدير'}
+      hint={currency === 'SYP' ? 'السعر بالليرة السورية الجديدة' : 'ترندسي يقبل الليرة السورية فقط، ستُحوَّل عند التصدير'}
     >
       {currencyOptions.map((c) => (
         <option key={c.value} value={c.value}>
@@ -148,14 +148,22 @@ export function CurrencyField({ form }: FieldProps) {
   );
 }
 
-export function PriceField({ form, option }: FieldProps & { option: OptionDraft }) {
+/** ما يلزم حقول صنف واحد، بلا النموذج كله: تغيير صنف لا يعيد رسم بطاقات غيره. */
+export interface OptionFieldProps {
+  option: OptionDraft;
+  currency: CurrencyCode;
+  errors?: OptionErrors;
+  onChange: (patch: Partial<OptionDraft>) => void;
+}
+
+export function PriceField({ option, currency, errors, onChange }: OptionFieldProps) {
   return (
     <AmountField
       label="السعر"
       value={option.price}
-      onChange={(price) => form.changeOption(option.key, { price })}
-      error={form.errors?.options[option.key]?.price}
-      suffix={currencyLabels[form.draft.currency]}
+      onChange={(price) => onChange({ price })}
+      error={errors?.price}
+      suffix={currencyLabels[currency]}
     />
   );
 }

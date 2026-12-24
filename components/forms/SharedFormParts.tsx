@@ -51,7 +51,8 @@ export function PhoneAndAddress({
         label="العنوان"
         value={draft.address}
         onChange={(e) => update({ address: e.target.value })}
-        placeholder="وصف العنوان"
+        // ترندسي يطلب المدينة أو المنطقة لمتجر خارج الأسواق
+        placeholder="المدينة، المنطقة، ثم الشارع والبناء"
         error={errors.address}
       />
     </div>
@@ -87,10 +88,7 @@ export function HoursSection({ draft, update }: SectionProps) {
   );
 }
 
-interface UploadProps {
-  folder: string;
-  onUploadingChange: (uploading: boolean) => void;
-}
+export type UploadProps = Required<Pick<React.ComponentProps<typeof ImagePicker>, 'folder' | 'onUploadingChange'>>;
 
 export function ImagesSection({ draft, update, signageLabel, ...upload }: SectionProps & UploadProps & { signageLabel: string }) {
   return (

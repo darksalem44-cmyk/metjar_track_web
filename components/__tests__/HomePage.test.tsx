@@ -9,8 +9,10 @@ vi.mock('@/components/RouterContext', () => ({ useRouter: () => router }));
 vi.mock('@/lib/supabase', () => import('../../lib/__tests__/helpers/supabase'));
 vi.mock('@/lib/data/stores', () => ({ fetchStores: vi.fn() }));
 let stores = 1;
+let failure: string | null = null;
+const reload = vi.fn();
 vi.mock('@/components/profile/useStoreTotals', () => ({
-  useStoreTotals: () => ({ data: { stores, products: 0, ownStoreId: 's1' }, error: null }),
+  useStoreTotals: () => ({ data: failure ? null : { stores, products: 0, ownStoreId: 's1' }, error: failure, reload }),
 }));
 
 const merchant: Profile = { id: 'u', fullName: 'سامر', role: 'merchant', canEdit: true, canDelete: false, isActive: true };
@@ -19,6 +21,7 @@ const branchCard = () => shown.page.all((n) => n.nodeName === 'BUTTON' && n.text
 
 beforeEach(() => {
   stores = 1;
+  failure = null;
 });
 afterEach(async () => {
   await shown.unmount();
@@ -34,6 +37,13 @@ it('«إضافة فرع» لمن يملك التعديل، ومتجره الوح
   shown = await mount(<HomePage profile={merchant} />);
   await branchCard()[0].fire('onClick');
   expect(router.push).toHaveBeenCalledWith({ name: 'branches', storeId: 's1' });
+});
+
+it('فشل العدد: السبب وإعادة المحاولة، فبلا العدد لا يجد التاجر زر إضافة متجره', async () => {
+  failure = 'تعذّر تحميل الأعداد';
+  shown = await mount(<HomePage profile={merchant} />);
+  await shown.page.button('تعذّر تحميل الأعداد، أعد المحاولة').fire('onClick');
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it('تاجر بأكثر من متجر يُسأل عن المتجر أولاً', async () => {

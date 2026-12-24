@@ -150,7 +150,18 @@ function OptionsSection({ form }: { form: ProductFormState }) {
     <FormSection icon={<Layers />} title="الأصناف والأسعار">
       <CurrencyField form={form} />
       {options.map((option, i) => (
-        <OptionCard key={option.key} form={form} option={option} position={i} />
+        <OptionCard
+          key={option.key}
+          option={option}
+          position={i}
+          many={options.length > 1}
+          category={form.category}
+          currency={form.draft.currency}
+          errors={form.errors?.options[option.key]}
+          rejectedSaves={form.rejectedSaves}
+          onChange={form.changeOption}
+          onRemove={form.removeOption}
+        />
       ))}
       <Button
         variant="outline"
@@ -197,6 +208,7 @@ function EnglishSection({ form }: { form: ProductFormState }) {
             maxLength={DESCRIPTION_MAX}
             rows={4}
             dir="ltr"
+            hint={form.draft.descriptionEn.trim() && !form.draft.nameEn.trim() ? 'لا يدخل ملف ترندسي بلا الاسم بالإنجليزي' : undefined}
           />
         </div>
       )}

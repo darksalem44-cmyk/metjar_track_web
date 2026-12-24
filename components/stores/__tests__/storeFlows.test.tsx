@@ -101,7 +101,7 @@ describe('الحفظ', () => {
     vi.mocked(updateStore).mockResolvedValue(store);
     await open(<StoreForm storeId="s1" />);
     expect(shown.page.textContent).toContain('رقم الهاتف غير صحيح');
-    expect(shown.page.textContent).toContain('حتى 120 حرف');
+    expect(shown.page.textContent).toContain('حتى 120 حرفاً');
     await write('اسم الشخص المسؤول', 'م'.repeat(121));
     await press('حفظ التعديلات');
     expect(updateStore).not.toHaveBeenCalled();
@@ -327,6 +327,17 @@ it('قائمة الفروع: الرمز والهاتف معزولا الاتجا
   await vi.waitFor(() => expect(shown.page.textContent).toContain('+963944123456'));
   const isolated = shown.page.all((n) => n.nodeName === 'BDI').map((n) => [n.textContent, n.attributes.get('dir')]);
   expect(isolated).toEqual([['12-34', 'ltr'], ['+963944123456', 'ltr']]);
+});
+
+it('تاجر بلا متجر وفشل عدّ متاجره: إعادة المحاولة، لا قائمة فارغة بلا زر إضافة', async () => {
+  const merchant: Profile = { ...manager, role: 'merchant' };
+  vi.mocked(fetchStores).mockResolvedValue({ items: [], hasMore: false });
+  vi.mocked(countAllStores).mockRejectedValueOnce('انقطع').mockRejectedValueOnce('انقطع').mockResolvedValue(0);
+  await open(<StoresList />, merchant);
+  expect(shown.page.textContent).not.toContain('لا توجد متاجر حتى الآن');
+  await press('إعادة المحاولة');
+  expect(shown.page.textContent).toContain('لا توجد متاجر حتى الآن');
+  expect(shown.page.all((n) => n.nodeName === 'BUTTON' && n.textContent === 'إضافة متجر').length).toBeGreaterThan(0);
 });
 
 it('قائمة المتاجر تعدّ بنص البحث نفسه الذي تعرض به', async () => {

@@ -15,6 +15,7 @@ import {
   NotesAndCustomFields,
   PhoneAndAddress,
   WalletsSection,
+  type UploadProps,
 } from '@/components/forms/SharedFormParts';
 import { useEntityForm } from '@/components/forms/useEntityForm';
 import { useErrorFocus } from '@/components/forms/useErrorFocus';
@@ -76,13 +77,12 @@ function StoreFormBody({ original }: { original?: Store }) {
     if (original) {
       await saveStoreEdit(draft, original);
       toastSuccess('تم حفظ التعديلات بنجاح');
-      if (form.isOpen()) router.pop();
-      return;
+      return () => router.pop();
     }
     const store = await saveNewStore(draft, { id: form.newId, profile, position: device.position, retry });
     // من غادر النموذج أثناء الحفظ لا يرى السؤال التالي، ويجب أن يعرف أن متجره حُفظ
-    if (form.isOpen()) setCreated(store);
-    else toastSuccess('تم إنشاء المتجر بنجاح');
+    if (!form.isOpen()) toastSuccess('تم إنشاء المتجر بنجاح');
+    return () => setCreated(store);
   };
 
   /** صفحة المتجر تحلّ محل النموذج، وفوقها رمز QR لمن أجّل المنتجات (كما في الموبايل). */
@@ -181,7 +181,7 @@ interface TrendsySectionProps {
   update: (patch: Partial<StoreDraft>) => void;
   errors: EntityErrors;
   warnings: EntityWarnings;
-  upload: { folder: string; onUploadingChange: (uploading: boolean) => void };
+  upload: UploadProps;
 }
 
 function TrendsySection({ draft, update, errors, warnings, upload }: TrendsySectionProps) {

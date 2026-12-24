@@ -112,7 +112,7 @@ export default function ActivityTimeline({
           icon={<CalendarDays className="w-6 h-6" />}
           title={filtered ? 'لا نتائج مطابقة' : 'لا توجد نشاطات'}
           subtitle={
-            filtered ? 'لا توجد أنشطة مطابقة للفلاتر المحددة' : 'لم يسجل المستخدم أي أحداث في هذه الفترة'
+            filtered ? 'لا توجد نشاطات مطابقة للفلاتر المحددة' : 'لم يسجل المستخدم أي أحداث في هذه الفترة'
           }
         />
       ) : (

@@ -70,8 +70,7 @@ function BranchFormBody({ storeId, title, original }: { storeId: string; title: 
         goneText: 'الفرع محذوف أو لم يعد متاحاً لك',
       });
       toastSuccess('تم حفظ التعديلات بنجاح');
-      if (form.isOpen()) router.pop();
-      return;
+      return () => router.pop();
     }
     const created = await createBranch(
       {
@@ -84,7 +83,7 @@ function BranchFormBody({ storeId, title, original }: { storeId: string; title: 
       form.newId,
     );
     toastSuccess('تم إنشاء الفرع بنجاح');
-    if (form.isOpen()) router.replace({ name: 'branch-details', storeId, branchId: created.id });
+    return () => router.replace({ name: 'branch-details', storeId, branchId: created.id });
   };
 
   return (

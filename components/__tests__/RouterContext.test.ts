@@ -41,6 +41,12 @@ describe('مسارات ترندسي', () => {
     expect(parentView({ name: 'category-map', storeId: 's1' })).toEqual({ name: 'store-details', storeId: 's1' });
     expect(parentView({ name: 'trendsy-export', storeId: 's1' })).toEqual({ name: 'store-details', storeId: 's1' });
     expect(parentView({ name: 'trendsy-export' })).toEqual({ name: 'store-product-stats' });
+    expect(parentView({ name: 'store-form' })).toEqual({ name: 'stores-list' });
+    expect(parentView({ name: 'store-form', storeId: 's1' })).toEqual({ name: 'store-details', storeId: 's1' });
+    expect(parentView({ name: 'store-qr', storeId: 's1' })).toEqual({ name: 'store-details', storeId: 's1' });
+    expect(parentView({ name: 'branch-form', storeId: 's1' })).toEqual({ name: 'branches', storeId: 's1' });
+    expect(parentView({ name: 'branch-form', storeId: 's1', branchId: 'b1' })).toEqual({ name: 'branch-details', storeId: 's1', branchId: 'b1' });
+    expect(parentView({ name: 'product-form', storeId: 's1', branchId: 'b1', productId: 'p1' })).toEqual({ name: 'product-details', productId: 'p1' });
     expect(parentView({ name: 'product-form', storeId: 's1' })).toEqual({ name: 'store-details', storeId: 's1' });
     expect(parentView({ name: 'product-form', storeId: 's1', branchId: 'b1' })).toEqual({ name: 'branch-details', storeId: 's1', branchId: 'b1' });
     expect(parentView({ name: 'user-report', actorId: 'u', role: 'manager' })).toEqual({ name: 'activities', type: 'employees' });

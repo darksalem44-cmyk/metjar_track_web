@@ -32,7 +32,7 @@ export default function HomePage({ profile }: { profile: Profile }) {
   const isManager = profile.role === 'manager';
   const isMerchant = profile.role === 'merchant';
 
-  const { data: totals, error: totalsError } = useStoreTotals(profile);
+  const { data: totals, error: totalsError, reload: retryTotals } = useStoreTotals(profile);
   const ownStoreId = totals?.ownStoreId;
   const openBranches = (storeId: string) => router.push({ name: 'branches', storeId });
 
@@ -55,13 +55,20 @@ export default function HomePage({ profile }: { profile: Profile }) {
                 <Chip tone="accent" label={`المتاجر: ${formatNumber(totals.stores)}`} />
                 <Chip tone="purple" label={`المنتجات: ${formatNumber(totals.products)}`} />
               </>
+            ) : totalsError ? (
+              // بلا العدد لا تظهر للتاجر بطاقة إضافة متجر أو فرع
+              <button
+                type="button"
+                onClick={retryTotals}
+                className="text-[12px] font-semibold text-[var(--error)] underline underline-offset-2"
+              >
+                {totalsError}، أعد المحاولة
+              </button>
             ) : (
-              !totalsError && (
-                <>
-                  <span className="skeleton h-[22px] w-20 rounded-full" aria-hidden="true" />
-                  <span className="skeleton h-[22px] w-24 rounded-full" aria-hidden="true" />
-                </>
-              )
+              <>
+                <span className="skeleton h-[22px] w-20 rounded-full" aria-hidden="true" />
+                <span className="skeleton h-[22px] w-24 rounded-full" aria-hidden="true" />
+              </>
             )}
           </div>
         </div>
@@ -270,6 +277,6 @@ const tutorialSteps = [
   },
   {
     title: 'مشاركة رمز QR',
-    body: 'من صفحة المتجر يمكنك فتح رمز الاستجابة السريعة ومشاركته مع عملائك للوصول المباشر إلى بيانات متجرك.',
+    body: 'من صفحة المتجر يمكنك فتح رمز QR ومشاركته مع عملائك للوصول المباشر إلى بيانات متجرك.',
   },
 ];

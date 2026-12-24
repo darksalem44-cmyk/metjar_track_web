@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { AttributeFields } from '@/components/trendsy/AttributeFields';
 import { ReferenceRetry } from '@/components/trendsy/FieldParts';
@@ -8,39 +8,55 @@ import { SelectField, TextField } from '@/components/ui/fields';
 import { currencyLabels } from '@/lib/constants';
 import { formatPrice, normalizeDigits, parseNumber } from '@/lib/format';
 import { draftToOption, NAME_MAX, type OptionDraft } from '@/lib/trendsy/draft';
+import type { CurrencyCode, TrendsyCategory } from '@/lib/types';
 import { optionTitle } from '@/lib/trendsy/options';
 import { useTrendsyReference } from '@/lib/useTrendsyReference';
 import { cn } from '@/lib/utils';
-import { AmountField, FieldPair, PriceField, ToggleTile } from './ProductFields';
-import type { ProductFormState } from './useProductDraft';
+import { AmountField, FieldPair, PriceField, ToggleTile, type OptionFieldProps } from './ProductFields';
 
-/** صنف واحد من «الأصناف والأسعار». صنف وحيد يظهر بلا عنوان ولا إطار. */
-export default function OptionCard({
-  form,
+interface OptionCardProps extends Omit<OptionFieldProps, 'onChange'> {
+  position: number;
+  /** معه أصناف أخرى. */
+  many: boolean;
+  category?: TrendsyCategory;
+  /** محاولات حفظ أوقفتها أخطاء. */
+  rejectedSaves: number;
+  onChange: (key: string, patch: Partial<OptionDraft>) => void;
+  onRemove: (key: string) => void;
+}
+
+/** أخطاء الأصناف كائنات جديدة مع كل حرف، فتُقارن بمحتواها. */
+const unchanged = ({ errors: before, ...previous }: OptionCardProps, { errors, ...next }: OptionCardProps) =>
+  (Object.keys(next) as (keyof typeof next)[]).every((name) => previous[name] === next[name]) &&
+  JSON.stringify(before) === JSON.stringify(errors);
+
+/** صنف واحد من «الأصناف والأسعار». صنف وحيد يظهر بلا عنوان ولا إطار. منتج بمئة صنف لا تُرسم بطاقاته كلها مع كل حرف. */
+export default memo(function OptionCard({
   option,
   position,
-}: {
-  form: ProductFormState;
-  option: OptionDraft;
-  position: number;
-}) {
+  many,
+  category,
+  currency,
+  errors,
+  rejectedSaves,
+  onChange,
+  onRemove,
+}: OptionCardProps) {
   const { index, labels } = useTrendsyReference();
   const [named, setNamed] = useState(option.name !== '');
-  const { category, draft } = form;
-  const errors = form.errors?.options[option.key];
   const [collapsed, setCollapsed] = useState(false);
   // حفظ مرفوض يفتح البطاقة التي فيها خطأ: لا يُمنع الحفظ بسبب لا يراه المستخدم. وتبقى مفتوحة بعد
   // زوال الخطأ، فإغلاقها عندها يقطع الكتابة في منتصف الرقم
-  const [seenRejections, setSeenRejections] = useState(form.rejectedSaves);
-  if (seenRejections !== form.rejectedSaves) {
-    setSeenRejections(form.rejectedSaves);
+  const [seenRejections, setSeenRejections] = useState(rejectedSaves);
+  if (seenRejections !== rejectedSaves) {
+    setSeenRejections(rejectedSaves);
     if (errors) setCollapsed(false);
   }
-  const many = draft.options.length > 1;
   const open = !many || !collapsed;
   // اسم مكتوب لا يختفي حقله حين يصير للتصنيف حقول صنف، ولا أثناء إعادة كتابته
   const showName = many || named || !index?.formFields(category, 'variant').length;
-  const change = (patch: Partial<OptionDraft>) => form.changeOption(option.key, patch);
+  const change = (patch: Partial<OptionDraft>) => onChange(option.key, patch);
+  const fields: OptionFieldProps = { option, currency, errors, onChange: change };
 
   return (
     <div
@@ -50,9 +66,14 @@ export default function OptionCard({
       )}
     >
       {many && (
-        <OptionHeader form={form} option={option} open={open} onToggle={() => setCollapsed(!collapsed)}>
-          {optionTitle(draftToOption(option), position, labels)}
-        </OptionHeader>
+        <OptionHeader
+          title={optionTitle(draftToOption(option), position, labels)}
+          price={option.price}
+          currency={currency}
+          open={open}
+          onToggle={() => setCollapsed(!collapsed)}
+          onRemove={() => onRemove(option.key)}
+        />
       )}
       {errors?.option && (
         <p data-invalid className="mt-2 text-[11px] font-medium text-[var(--error)]">
@@ -74,10 +95,10 @@ export default function OptionCard({
             />
           )}
           <FieldPair>
-            <PriceField form={form} option={option} />
-            <ComparePriceField form={form} option={option} />
+            <PriceField {...fields} />
+            <ComparePriceField {...fields} />
           </FieldPair>
-          <StockFields form={form} option={option} />
+          <StockFields {...fields} />
           <TextField
             label="الباركود / رمز المنتج"
             value={option.sku}
@@ -85,41 +106,44 @@ export default function OptionCard({
             error={errors?.sku}
             dir="ltr"
           />
-          <UnitFields form={form} option={option} />
+          <UnitFields {...fields} />
         </div>
       )}
     </div>
   );
-}
-
-interface OptionProps {
-  form: ProductFormState;
-  option: OptionDraft;
-}
+}, unchanged);
 
 function OptionHeader({
-  form,
-  option,
+  title,
+  price: typedPrice,
+  currency,
   open,
   onToggle,
-  children,
-}: OptionProps & { open: boolean; onToggle: () => void; children: string }) {
-  const price = parseNumber(option.price);
+  onRemove,
+}: {
+  title: string;
+  price: string;
+  currency: CurrencyCode;
+  open: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  const price = parseNumber(typedPrice);
   return (
     <div className="flex items-center gap-2">
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-start">
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-[var(--text-muted)]', !open && 'rotate-90')} aria-hidden="true" />
-        <bdi className="min-w-0 flex-1 break-words text-[13px] font-bold text-[var(--text)]">{children}</bdi>
+        <bdi className="min-w-0 flex-1 break-words text-[13px] font-bold text-[var(--text)]">{title}</bdi>
         {!open && (
           <span className={cn('shrink-0 text-[12px] font-semibold', price ? 'text-[var(--primary)]' : 'text-[var(--warning)]')}>
-            {price ? formatPrice(price, form.draft.currency) : 'بلا سعر'}
+            {price ? formatPrice(price, currency) : 'بلا سعر'}
           </span>
         )}
       </button>
       <button
         type="button"
-        onClick={() => form.removeOption(option.key)}
-        aria-label={`حذف ${children}`}
+        onClick={onRemove}
+        aria-label={`حذف ${title}`}
         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--error-surface)] hover:text-[var(--error)] active:scale-95"
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -128,19 +152,19 @@ function OptionHeader({
   );
 }
 
-function ComparePriceField({ form, option }: OptionProps) {
+function ComparePriceField({ option, currency, errors, onChange }: OptionFieldProps) {
   return (
     <AmountField
       label="السعر قبل الخصم"
       value={option.compareAt}
-      onChange={(compareAt) => form.changeOption(option.key, { compareAt })}
-      error={form.errors?.options[option.key]?.compareAt}
-      suffix={currencyLabels[form.draft.currency]}
+      onChange={(compareAt) => onChange({ compareAt })}
+      error={errors?.compareAt}
+      suffix={currencyLabels[currency]}
     />
   );
 }
 
-function StockFields({ form, option }: OptionProps) {
+function StockFields({ option, errors, onChange }: OptionFieldProps) {
   return (
     <div className="@container">
       <div className="grid grid-cols-1 items-end gap-3 @sm:grid-cols-2">
@@ -148,15 +172,15 @@ function StockFields({ form, option }: OptionProps) {
           <AmountField
             label="الكمية"
             value={option.stockQty}
-            onChange={(stockQty) => form.changeOption(option.key, { stockQty })}
-            error={form.errors?.options[option.key]?.stockQty}
+            onChange={(stockQty) => onChange({ stockQty })}
+            error={errors?.stockQty}
             decimals={false}
           />
         )}
         <ToggleTile
           title="متوفر دائماً"
           checked={!option.trackQuantity}
-          onChange={(always) => form.changeOption(option.key, { trackQuantity: !always })}
+          onChange={(always) => onChange({ trackQuantity: !always })}
           className="py-2"
         />
       </div>
@@ -164,9 +188,8 @@ function StockFields({ form, option }: OptionProps) {
   );
 }
 
-function UnitFields({ form, option }: OptionProps) {
+function UnitFields({ option, errors, onChange }: OptionFieldProps) {
   const { index, labels, error, retry } = useTrendsyReference();
-  const errors = form.errors?.options[option.key];
   const { unit } = option;
   return (
     <div>
@@ -174,7 +197,7 @@ function UnitFields({ form, option }: OptionProps) {
         <SelectField
           label="وحدة البيع"
           value={unit}
-          onChange={(e) => form.changeOption(option.key, { unit: e.target.value })}
+          onChange={(e) => onChange({ unit: e.target.value })}
           error={errors?.unit}
         >
           <option value="">بلا وحدة</option>
@@ -188,7 +211,7 @@ function UnitFields({ form, option }: OptionProps) {
         <AmountField
           label="الكمية في الوحدة"
           value={option.unitValue}
-          onChange={(unitValue) => form.changeOption(option.key, { unitValue })}
+          onChange={(unitValue) => onChange({ unitValue })}
           error={errors?.unitValue}
           suffix={unit ? labels.unitSymbol(unit) : undefined}
         />

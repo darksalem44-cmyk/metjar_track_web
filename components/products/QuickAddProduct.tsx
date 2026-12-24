@@ -37,6 +37,7 @@ export default function QuickAddProduct({
   const form = useProductDraft({ storeId, branchId, active: open });
   const fieldsRef = useErrorFocus<HTMLFieldSetElement>(form.rejectedSaves);
   const busy = form.saving || form.uploading;
+  const [option] = form.draft.options;
 
   const submit = async () => {
     if (!(await form.save())) return;
@@ -44,11 +45,17 @@ export default function QuickAddProduct({
     onAdded();
   };
 
+  const openFullForm = () => {
+    form.handOver();
+    router.push({ name: 'product-form', storeId, ...(branchId && { branchId }), draft: form.draft });
+  };
+
   return (
     <Modal
       open={open}
-      // إغلاقها أثناء الحفظ يبدو إلغاءً له وهو مستمر، وأثناء رفع الصور يوقفه وتضيع بقيتها
-      onClose={busy ? () => {} : onClose}
+      onClose={onClose}
+      // إغلاقها أثناء رفع الصور يوقفه وتضيع بقيتها
+      busy={busy}
       title="إضافة منتج"
       footer={
         <>
@@ -66,7 +73,12 @@ export default function QuickAddProduct({
           <NameField form={form} />
           <ImagesField form={form} label="صور المنتج" />
           <FieldPair>
-            <PriceField form={form} option={form.draft.options[0]} />
+            <PriceField
+              option={option}
+              currency={form.draft.currency}
+              errors={form.errors?.options[option.key]}
+              onChange={(patch) => form.changeOption(option.key, patch)}
+            />
             <CurrencyField form={form} />
           </FieldPair>
           <TrendsyCategoryField form={form} label="تصنيف ترندسي" />
@@ -77,7 +89,7 @@ export default function QuickAddProduct({
             variant="outline"
             className="w-full"
             disabled={form.uploading}
-            onClick={() => router.push({ name: 'product-form', storeId, ...(branchId && { branchId }), draft: form.draft })}
+            onClick={openFullForm}
           >
             كل التفاصيل
           </Button>

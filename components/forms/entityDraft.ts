@@ -1,6 +1,7 @@
 import type { LatLngValue } from '@/components/ui/LocationMap';
 import { walletNames } from '@/lib/constants';
 import { buildCustomFields, customFieldEntries, type CustomFieldEntry } from '@/lib/custom-fields';
+import { normalizePhone } from '@/lib/format';
 import type { Branch, Store } from '@/lib/types';
 import { addressValidator, nameValidator, phoneValidator } from '@/lib/utils';
 
@@ -96,7 +97,7 @@ function customFieldErrors(fields: CustomFieldEntry[]): (string | null)[] | null
 
 function contactNameError(contactName = ''): string | null {
   // قاعدة البيانات تعدّ الرمز التعبيري محرفاً واحداً
-  return [...contactName.trim()].length > CONTACT_NAME_MAX ? `حتى ${CONTACT_NAME_MAX} حرف` : null;
+  return [...contactName.trim()].length > CONTACT_NAME_MAX ? `حتى ${CONTACT_NAME_MAX} حرفاً` : null;
 }
 
 /** هاتف أو اسم مسؤول محفوظ من قبل لا يقبله ترندسي: ما دام المستخدم لم يغيّره يُنبَّه عليه ولا يوقف الحفظ. */
@@ -135,7 +136,8 @@ export function entityInput(draft: EntityDraft, original?: Pick<EntityRow, 'cust
   return {
     name: draft.name.trim(),
     category: text(draft.category),
-    phone: text(draft.phone),
+    // كما سيُحفظ، فيُعرف إن وصل حفظ ضاع ردّه (saveEdit)
+    phone: normalizePhone(draft.phone) || undefined,
     address: text(draft.address),
     latitude: draft.position?.latitude,
     longitude: draft.position?.longitude,
@@ -150,6 +152,11 @@ export function entityInput(draft: EntityDraft, original?: Pick<EntityRow, 'cust
     paymeraQrImageUrl: paymera.qr,
     customFields: buildCustomFields(draft.customFields, original?.customFields),
   };
+}
+
+/** الصور التي تُحفظ مع المسودة. رمز محفظة أُوقفت ليس منها. */
+export function draftImages(draft: EntityDraft & { logoImageUrl?: string }) {
+  return entityImages({ ...entityInput(draft), logoImageUrl: draft.logoImageUrl });
 }
 
 /** كل صور الصف: للمقارنة بعد التعديل وحذف ما لم يعد مستعملاً من التخزين. */

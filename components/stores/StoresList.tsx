@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
 import { ChevronLeft, MapPin, Phone, Plus, Store as StoreIcon } from 'lucide-react';
 import { LoadError } from '@/components/accounts/AccountParts';
 import { useDebounced } from '@/components/accounts/useDebounced';
 import { useLoad } from '@/components/accounts/useLoad';
+import { useKeptState } from '@/components/keptState';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import { Button, CenteredSpinner, Chip, EmptyState, PageHeader, PaginationFooter } from '@/components/ui/controls';
@@ -23,7 +23,7 @@ export default function StoresList() {
   const profile = useProfile();
   const isMerchant = profile.role === 'merchant';
   const createdBy = isMerchant ? profile.id : undefined;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useKeptState('search', '');
   const query = useDebounced(search.trim());
 
   const list = usePagedList<Store>({
@@ -39,9 +39,9 @@ export default function StoresList() {
   const owned = useLoad<number>(
     createdBy ?? '',
     async (apply) => apply(createdBy ? await countAllStores({ createdBy }) : 0),
-    '',
-  ).data;
-  const canAdd = isMerchant ? owned === 0 : canCreate(profile);
+    'تعذّر التحقق من متاجرك',
+  );
+  const canAdd = isMerchant ? owned.data === 0 : canCreate(profile);
   const addButton = canAdd && (
     <Button onClick={() => router.push({ name: 'store-form' })} icon={<Plus className="h-4 w-4" />}>
       إضافة متجر
@@ -69,7 +69,10 @@ export default function StoresList() {
       ) : list.loading || (list.refreshing && list.items.length === 0) ? (
         <CenteredSpinner label="جارٍ تحميل المتاجر..." />
       ) : list.items.length === 0 ? (
-        list.page > 0 ? (
+        owned.error ? (
+          // تاجر بلا متجر وبلا زر إضافة لا يعرف ماذا يفعل
+          <LoadError message={owned.error} onRetry={owned.reload} />
+        ) : list.page > 0 ? (
           <EmptyState
             icon={<StoreIcon />}
             title="لا متاجر في هذه الصفحة"

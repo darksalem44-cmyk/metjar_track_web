@@ -71,7 +71,7 @@ export default function UserReport({
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title={actorName}
+        title={actorName || actorEmail || 'بدون اسم'}
         subtitle={[actorEmail, roleLabel].filter(Boolean).join(' • ')}
         onBack={() => router.pop()}
       />

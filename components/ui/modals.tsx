@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useEffectEvent, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from './controls';
 
@@ -17,23 +18,9 @@ function lockScrollWhileOpen() {
   document.body.style.overflow = openModals.length > 0 ? 'hidden' : '';
 }
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  children,
-  footer,
-  maxWidth = 480,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title?: React.ReactNode;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
-  maxWidth?: number;
-}) {
+/** سلوك النافذة المفتوحة: التركيز داخلها ثم عودته إلى زر الفتح، وEscape، وقفل تمرير الصفحة. المرجع للوحتها. */
+export function useDialog(open: boolean, onClose: () => void) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const titleId = useId();
   // onClose غالباً دالة جديدة في كل رسم عند الأب؛ لو دخلت في اعتماديات المؤثر لأُعيد
   // تشغيله مع كل حرف يُكتب، فينتقل التركيز إلى زر الفتح ثم أول حقل ويضيع من الحقل الحالي.
   const requestClose = useEffectEvent(() => onClose());
@@ -83,12 +70,39 @@ export function Modal({
       opener?.focus?.();
     };
   }, [open]);
+  return panelRef;
+}
+
+/** نافذة في body لا مكانها: حركة البطاقات (transform) تحبس النوافذ الثابتة داخلها. */
+export function Modal({
+  open,
+  onClose,
+  busy,
+  title,
+  children,
+  footer,
+  maxWidth = 480,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** طلب جارٍ: لا تُغلق. إغلاقها يبدو إلغاءً له وهو مستمر. */
+  busy?: boolean;
+  title?: React.ReactNode;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  maxWidth?: number;
+}) {
+  const close = () => {
+    if (!busy) onClose();
+  };
+  const panelRef = useDialog(open, close);
+  const titleId = useId();
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="modal-scrim absolute inset-0" onClick={onClose} aria-hidden="true" />
+      <div className="modal-scrim absolute inset-0" onClick={close} aria-hidden="true" />
       <div
         ref={panelRef}
         role="dialog"
@@ -105,9 +119,10 @@ export function Modal({
             </h3>
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
+              disabled={busy}
               aria-label="إغلاق"
-              className="grid place-items-center w-8 h-8 rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-90"
+              className="grid place-items-center w-8 h-8 rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-90 disabled:opacity-50"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -120,7 +135,8 @@ export function Modal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -148,7 +164,7 @@ export function ConfirmDialog({
   children?: React.ReactNode;
 }) {
   return (
-    <Modal open={open} onClose={onClose} title={title}>
+    <Modal open={open} onClose={onClose} busy={loading} title={title}>
       {message && <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{message}</p>}
       {children}
       <div className="flex items-center justify-end gap-2 mt-5">

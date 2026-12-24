@@ -2,10 +2,11 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useRouter } from '@/components/RouterContext';
-import { useUploading } from '@/components/ui/images';
+import { useUploads } from '@/components/ui/images';
 import { toastError } from '@/lib/toast';
 import { useDevicePosition } from './devicePosition';
-import { entityErrors, entityWarnings, type EntityDraft, type EntityErrors } from './entityDraft';
+import { draftImages, entityErrors, entityWarnings, type EntityDraft, type EntityErrors } from './entityDraft';
+import { useUnsavedChanges } from './unsavedChanges';
 import { useIsMounted } from './useIsMounted';
 
 const noErrors: EntityErrors = {};
@@ -24,15 +25,19 @@ export function useEntityForm<D extends EntityDraft>(
   /** محاولات حفظ أوقفتها أخطاء. بعد الأولى تُفحص الحقول مع كل تغيير، فيختفي الخطأ فور إصلاحه. */
   const [rejectedSaves, setRejectedSaves] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [uploading, onUploadingChange] = useUploading();
+  const { uploading, onUploadingChange, deleteUnused } = useUploads();
+  const markSaved = useUnsavedChanges(draft !== opened && JSON.stringify(draft) !== JSON.stringify(opened));
   const device = useDevicePosition(adding);
   const isOpen = useIsMounted();
   const tried = useRef(false);
 
   const update = useCallback((patch: Partial<D>) => setDraft((current) => ({ ...current, ...patch })), []);
 
-  /** save تُستدعى بعد التحقق من الحقول. retry: سبقتها محاولة لم يُعرف هل وصلت. */
-  const submit = async (save: (retry: boolean) => Promise<void>) => {
+  /**
+   * save تُستدعى بعد التحقق من الحقول وتعيد الخطوة التالية، ولا تُنفَّذ إن غادر المستخدم النموذج أثناء الحفظ:
+   * لا يُنقل من شاشته الجديدة. retry: سبقتها محاولة لم يُعرف هل وصلت.
+   */
+  const submit = async (save: (retry: boolean) => Promise<() => void>) => {
     if (saving || uploading || device.locating) return;
     if (entityErrors(draft, nameLabel, opened)) {
       setRejectedSaves((n) => n + 1);
@@ -43,7 +48,10 @@ export function useEntityForm<D extends EntityDraft>(
     tried.current = true;
     setSaving(true);
     try {
-      await save(retry);
+      const next = await save(retry);
+      deleteUnused(draftImages(draft));
+      markSaved();
+      if (isOpen()) next();
     } catch (error) {
       toastError(typeof error === 'string' ? error : errorText);
     } finally {
@@ -63,7 +71,7 @@ export function useEntityForm<D extends EntityDraft>(
     onUploadingChange,
     device,
     submit,
-    /** false بعد أن يغادر المستخدم النموذج بزر المتصفح أثناء الحفظ: لا يُنقل عندها من شاشته الجديدة. */
+    /** false بعد أن يغادر المستخدم النموذج أثناء الحفظ. */
     isOpen,
     /** الرجوع والإلغاء، ولا أثر لهما أثناء الحفظ. */
     leave: () => {

@@ -202,7 +202,7 @@ export default function ProfilePage() {
         تسجيل الخروج
       </Button>
 
-      <Modal open={editName} onClose={() => setEditName(false)} title="تعديل الاسم">
+      <Modal open={editName} onClose={() => setEditName(false)} busy={savingName} title="تعديل الاسم">
         <div className="space-y-4">
           <TextField
             label="الاسم الكامل"

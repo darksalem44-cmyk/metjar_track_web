@@ -5,6 +5,7 @@ import { RouterProvider, useRouter, type View } from '@/components/RouterContext
 import { ProfileProvider, useProfile } from '@/components/ProfileContext';
 import LogoutDialog from '@/components/auth/LogoutDialog';
 import { navItems } from '@/components/navItems';
+import { useDialog } from '@/components/ui/modals';
 import type { Profile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/ThemeProvider';
@@ -61,13 +62,18 @@ export default function AppShell({ profile }: { profile: Profile }) {
 function ShellInner() {
   const profile = useProfile();
   const router = useRouter();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  /** الشاشة التي فُتحت القائمة فوقها: أي انتقال، ولو بزر المتصفح، يغلقها. */
+  const [drawerOver, setDrawerOver] = useState<View | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
   const view = router.stack[router.stack.length - 1];
 
+  const drawerOpen = drawerOver === view;
+  const closeDrawer = () => setDrawerOver(null);
+  const drawerRef = useDialog(drawerOpen, closeDrawer);
+
   const go = (v: View) => {
-    setDrawerOpen(false);
+    closeDrawer();
     router.reset(v);
   };
 
@@ -78,15 +84,22 @@ function ShellInner() {
       <Sidebar profile={profile} view={view} go={go} logout={logout} />
       {drawerOpen && (
         <div className="fixed inset-0 z-[80] lg:hidden">
-          <div className="modal-scrim absolute inset-0" onClick={() => setDrawerOpen(false)} />
-          <div className="anim-slide absolute inset-y-0 right-0 w-[284px] bg-[var(--surface)] border-s border-[var(--border)] shadow-[var(--shadow-lg)] overflow-y-auto">
-            <SidebarContent profile={profile} view={view} go={go} logout={logout} onClose={() => setDrawerOpen(false)} />
+          <div className="modal-scrim absolute inset-0" onClick={closeDrawer} aria-hidden="true" />
+          <div
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="القائمة"
+            tabIndex={-1}
+            className="anim-slide absolute inset-y-0 right-0 w-[284px] bg-[var(--surface)] border-s border-[var(--border)] shadow-[var(--shadow-lg)] overflow-y-auto outline-none"
+          >
+            <SidebarContent profile={profile} view={view} go={go} logout={logout} onClose={closeDrawer} />
           </div>
         </div>
       )}
 
       <div className="lg:pr-[272px]">
-        <MobileHeader onMenu={() => setDrawerOpen(true)} />
+        <MobileHeader onMenu={() => setDrawerOver(view)} />
         <main className="mx-auto max-w-[1500px] px-4 py-5 lg:px-8 lg:py-7 pb-24 lg:pb-10">
           <div key={view.name + viewIndex(view)}>
             <ViewRenderer profile={profile} view={view} />

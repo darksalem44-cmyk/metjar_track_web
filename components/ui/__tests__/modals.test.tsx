@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mount, type FakeNode } from '@/components/products/__tests__/dom';
 import { Toggle } from '../controls';
 import { ConfirmDialog, Modal } from '../modals';
+import ToastHost from '../ToastHost';
 
 let shown: Awaited<ReturnType<typeof mount>>;
 afterEach(async () => {
@@ -38,6 +39,26 @@ it('Escape يغلق النافذة العليا وحدها، والصفحة تب
   await shown.press('Escape');
   expect(titles(shown.page)).toEqual([]);
   expect(shown.page.style.overflow).toBe('');
+});
+
+it('في body لا داخل بطاقتها: حركة البطاقة تحبس ما بداخلها', async () => {
+  shown = await mount(<div className="card"><Modal open onClose={() => {}} title="كتم التنبيه">المدة</Modal></div>);
+  const [card] = shown.page.all((n) => n.attributes.get('class') === 'card');
+  expect(card.textContent).toBe('');
+  expect(titles(shown.page)).toEqual(['كتم التنبيه']);
+});
+
+it('أثناء الطلب لا تُغلق بـEscape ولا بالخلفية ولا بزر الإغلاق', async () => {
+  const onClose = vi.fn();
+  shown = await mount(<ConfirmDialog open loading title="حذف" onClose={onClose} onConfirm={() => {}} />);
+  await shown.press('Escape');
+  await shown.page.button('إغلاق').fire('onClick');
+  await shown.page.all((n) => n.attributes.get('class')?.startsWith('modal-scrim') ?? false)[0].fire('onClick');
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('مكان الرسائل موجود قبل أول رسالة، وإلا لا يعلنها قارئ الشاشة', () => {
+  expect(renderToStaticMarkup(<ToastHost />)).toContain('aria-live="polite"');
 });
 
 it('المفتاح يحمل اسمه لقارئ الشاشة', () => {

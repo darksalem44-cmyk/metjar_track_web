@@ -101,14 +101,37 @@ export class FakeNode {
   }
 }
 
-interface KeyListener {
+interface WindowListener {
   type: string;
   listener: (e: object) => void;
   capture: boolean;
 }
 
-/** يرسم العنصر في صفحة وهمية ويعيد body، وفيه ما يُرسم عبر createPortal أيضاً. */
-export async function mount(node: React.ReactNode) {
+/** سجل متصفح: الرجوع يطلق popstate بعد أن يصبح الإدخال السابق هو الحالي. */
+function fakeHistory(onPop: (e: { state: unknown }) => void) {
+  const entries: unknown[] = [null];
+  let at = 0;
+  return {
+    get state() {
+      return entries[at];
+    },
+    pushState(state: unknown) {
+      entries.splice(at + 1, entries.length, state);
+      at += 1;
+    },
+    replaceState(state: unknown) {
+      entries[at] = state;
+    },
+    back() {
+      if (at === 0) return;
+      at -= 1;
+      onPop({ state: entries[at] });
+    },
+  };
+}
+
+/** يرسم العنصر في صفحة وهمية (عنوانها path) ويعيد body، وفيه ما يُرسم عبر createPortal أيضاً. */
+export async function mount(node: React.ReactNode, path = '/') {
   const document: Record<string, unknown> = {
     nodeType: 9,
     activeElement: null,
@@ -118,15 +141,22 @@ export async function mount(node: React.ReactNode) {
     createElementNS: (_ns: string, name: string) => new FakeNode(name, document),
     createTextNode: (text: string) => new FakeNode('#text', document, TEXT, text),
   };
-  let listeners: KeyListener[] = [];
+  let listeners: WindowListener[] = [];
+  const emit = (type: string, event: object) => {
+    for (const l of listeners) if (l.type === type) l.listener(event);
+  };
+  const history = fakeHistory((event) => emit('popstate', event));
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', {
     document,
     HTMLIFrameElement: class {},
-    addEventListener: (type: string, listener: KeyListener['listener'], capture = false) => {
+    history,
+    location: { pathname: path, search: '' },
+    scrollTo() {},
+    addEventListener: (type: string, listener: WindowListener['listener'], capture = false) => {
       listeners.push({ type, listener, capture });
     },
-    removeEventListener: (type: string, listener: KeyListener['listener']) => {
+    removeEventListener: (type: string, listener: WindowListener['listener']) => {
       listeners = listeners.filter((l) => l.type !== type || l.listener !== listener);
     },
   });
@@ -140,6 +170,14 @@ export async function mount(node: React.ReactNode) {
   return {
     page,
     unmount: () => act(async () => root.unmount()),
+    /** زر الرجوع في المتصفح. */
+    back: () => act(async () => history.back()),
+    /** هل يسأل المتصفح قبل إغلاق الصفحة؟ */
+    asksBeforeUnload: () => {
+      let asks = false;
+      emit('beforeunload', { preventDefault: () => (asks = true) });
+      return asks;
+    },
     /** ضغطة مفتاح على window: مستمعو مرحلة الالتقاط أولاً، ومن يوقفها يمنع الباقين. */
     press: (key: string) =>
       act(async () => {

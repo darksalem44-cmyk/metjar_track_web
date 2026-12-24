@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLoad } from '@/components/accounts/useLoad';
 import { useProfile } from '@/components/ProfileContext';
-import { useUploading } from '@/components/ui/images';
+import { useUnsavedChanges } from '@/components/forms/unsavedChanges';
+import { useUploads } from '@/components/ui/images';
 import { fetchBranchesByStore } from '@/lib/data/branches';
 import { createProduct, isProductCreated } from '@/lib/data/products';
 import { fetchStoreById } from '@/lib/data/stores';
@@ -56,6 +57,10 @@ export function placeError(
  */
 type IdentifiedDraft = ProductDraft & { id: string };
 
+/** ما كتبه المستخدم، بلا المعرّفات المولّدة لكل مسودة. */
+const content = (draft: ProductDraft) =>
+  JSON.stringify(draft, (name, value) => (name === 'id' || name === 'key' ? undefined : value));
+
 interface ProductDraftOptions {
   storeId: string;
   /** فرع المنتج الجديد حين تبدأ الإضافة من شاشته. */
@@ -72,19 +77,25 @@ interface ProductDraftOptions {
 export function useProductDraft({ storeId, branchId, product, initial, active = true }: ProductDraftOptions) {
   const profile = useProfile();
   const { index } = useTrendsyReference();
-  const start = (): IdentifiedDraft => {
-    if (product) return { ...productToDraft(product), id: product.id };
+  /** saved: ما لا يضيع بالمغادرة، المنتج المحفوظ أو نموذج فارغ. */
+  const start = (): { saved: IdentifiedDraft; draft: IdentifiedDraft } => {
+    if (product) {
+      const saved = { ...productToDraft(product), id: product.id };
+      return { saved, draft: saved };
+    }
     const blank = { id: crypto.randomUUID(), ...newProductDraft({ branchId: branchId ?? PLACE_UNSET }) };
     // مسودة أعادها سجل المتصفح بعد حفظ منتجها: ما يُكتب الآن منتج آخر
     const used = !!initial && 'id' in initial && isProductCreated(String(initial.id));
-    return used ? blank : { ...blank, ...initial };
+    return { saved: blank, draft: used ? blank : { ...blank, ...initial } };
   };
-  const [typed, setDraft] = useState(start);
-  const [openedPlace] = useState(typed.branchId);
+  const [opened, setOpened] = useState(start);
+  const [typed, setDraft] = useState(opened.draft);
+  const markSaved = useUnsavedChanges(active && typed !== opened.saved && content(typed) !== content(opened.saved));
   const [saving, setSaving] = useState(false);
   /** محاولات حفظ أوقفتها أخطاء. بعد الأولى تُفحص الحقول مع كل تغيير فيختفي الخطأ فور إصلاحه. */
   const [rejectedSaves, setRejectedSaves] = useState(0);
-  const [uploading, onUploadingChange] = useUploading();
+  // صور الإضافة السريعة رُفعت لهذه المسودة ولم تُحفظ بعد
+  const { uploading, onUploadingChange, deleteUnused } = useUploads(product ? [] : opened.draft.imageUrls);
 
   const context = useLoad<StoreContext>(
     `${storeId}|${active}`,
@@ -111,8 +122,20 @@ export function useProductDraft({ storeId, branchId, product, initial, active = 
   };
 
   const change = (patch: Partial<ProductDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const setOptions = (update: (options: OptionDraft[]) => OptionDraft[]) =>
-    setDraft((d) => ({ ...d, options: update(d.options) }));
+  const setOptions = useCallback(
+    (update: (options: OptionDraft[]) => OptionDraft[]) => setDraft((d) => ({ ...d, options: update(d.options) })),
+    [],
+  );
+  // ثابتتان: بطاقة الصنف لا تُرسم إلا حين يتغيّر صنفها (OptionCard)
+  const changeOption = useCallback(
+    (key: string, patch: Partial<OptionDraft>) =>
+      setOptions((options) => options.map((o) => (o.key === key ? { ...o, ...patch } : o))),
+    [setOptions],
+  );
+  const removeOption = useCallback(
+    (key: string) => setOptions((options) => options.filter((o) => o.key !== key)),
+    [setOptions],
+  );
 
   /** يعيد معرّف المنتج المحفوظ، أو null إن بقي النموذج مفتوحاً (أخطاء في الحقول أو فشل الحفظ). */
   const save = async (): Promise<string | null> => {
@@ -133,6 +156,8 @@ export function useProductDraft({ storeId, branchId, product, initial, active = 
         if (!(await fetchStoreById(storeId))) throw STORE_GONE;
         await createProduct(input, profile.id, draft.id);
       }
+      deleteUnused(draft.imageUrls);
+      markSaved();
       toastSuccess(product ? 'تم حفظ المنتج بنجاح' : 'تم إنشاء المنتج بنجاح');
       return draft.id;
     } catch (e) {
@@ -146,7 +171,7 @@ export function useProductDraft({ storeId, branchId, product, initial, active = 
   return {
     draft,
     /** مكان يبقى بين الخيارات ولو لم يعد من فروع المتجر العاملة: مكان المنتج المحفوظ، أو ما لم تصل الفروع لفحصه. */
-    startPlace: product || !branches ? openedPlace : PLACE_UNSET,
+    startPlace: product || !branches ? opened.draft.branchId : PLACE_UNSET,
     /** المتجر محذوف: لا يُعرض النموذج. */
     storeGone: context.data?.store === null,
     category,
@@ -158,13 +183,16 @@ export function useProductDraft({ storeId, branchId, product, initial, active = 
     onUploadingChange,
     imageFolder: `products/${profile.id}/`,
     change,
-    changeOption: (key: string, patch: Partial<OptionDraft>) =>
-      setOptions((options) => options.map((o) => (o.key === key ? { ...o, ...patch } : o))),
+    changeOption,
     addOption: () => setOptions((options) => [...options, copyOptionDraft(options[options.length - 1])]),
-    removeOption: (key: string) => setOptions((options) => options.filter((o) => o.key !== key)),
+    removeOption,
     save,
+    /** المسودة انتقلت إلى نموذج آخر. */
+    handOver: markSaved,
     reset: () => {
-      setDraft(start());
+      const next = start();
+      setOpened(next);
+      setDraft(next.draft);
       setRejectedSaves(0);
     },
   };

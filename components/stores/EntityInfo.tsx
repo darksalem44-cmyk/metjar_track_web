@@ -336,8 +336,7 @@ export function DeleteDialog({
       title={title}
       confirmText="حذف"
       loading={deleting}
-      // إغلاقها أثناء الحذف يبدو إلغاءً له، وهو مستمر
-      onClose={deleting ? () => {} : onClose}
+      onClose={onClose}
       onConfirm={confirm}
     >
       <p className="mb-3 whitespace-pre-line text-[13px] leading-relaxed text-[var(--text-secondary)]">{message}</p>

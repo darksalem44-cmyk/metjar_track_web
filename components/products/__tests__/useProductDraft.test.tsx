@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hasUnsavedChanges } from '@/components/forms/unsavedChanges';
 import { ProfileProvider } from '@/components/ProfileContext';
 import { fetchBranchesByStore } from '@/lib/data/branches';
 import { createProduct, fetchProductById, isProductCreated, mapProduct, updateProduct } from '@/lib/data/products';
@@ -216,6 +217,65 @@ describe('تعديل منتج', () => {
     expect(form.draft.imageUrls).toEqual(['b.jpg', 'c.jpg']);
     await save();
     expect(deleteImageObjects).toHaveBeenCalledWith(['a.jpg']);
+  });
+});
+
+describe('صور رُفعت ثم أُزيلت', () => {
+  const upload = (...paths: string[]) =>
+    act(async () => {
+      form.onUploadingChange(true);
+      form.onUploadingChange(false, paths);
+    });
+
+  it('تُحذف من التخزين بعد نجاح الحفظ لا قبله، ولو رُفعت في الإضافة السريعة', async () => {
+    await open({ initial: newProductDraft({ name: 'حذاء', branchId: '', imageUrls: ['quick.jpg', 'kept.jpg'] }) });
+    await upload('wrong.jpg', 'new.jpg');
+    await change({ imageUrls: ['kept.jpg', 'new.jpg'] });
+    vi.mocked(createProduct).mockRejectedValueOnce('تعذّر الاتصال بالخادم');
+    expect(await save()).toBeNull();
+    expect(deleteImageObjects).not.toHaveBeenCalled();
+    await save();
+    expect(deleteImageObjects).toHaveBeenCalledExactlyOnceWith(['quick.jpg', 'wrong.jpg']);
+  });
+
+  it('صور منتج حُفظ من قبل لا تُحذف حين يعود سجل المتصفح إلى مسودته', async () => {
+    vi.mocked(isProductCreated).mockReturnValue(true);
+    await open({ initial: { ...newProductDraft({ name: 'الأول', branchId: '', imageUrls: ['a.jpg'] }), id: 'first' } as Options['initial'] });
+    await change({ name: 'الثاني', branchId: '' });
+    await save();
+    expect(createProduct).toHaveBeenCalledOnce();
+    expect(deleteImageObjects).not.toHaveBeenCalled();
+    vi.mocked(isProductCreated).mockReturnValue(false);
+  });
+});
+
+describe('ما لم يُحفظ', () => {
+  it('نموذج لم يُكتب فيه شيء لا يسأل، وبعد الكتابة يسأل حتى يُحفظ', async () => {
+    await open({ product: saved });
+    expect(hasUnsavedChanges()).toBe(false);
+    await change({ name: 'قميص قطن' });
+    expect(hasUnsavedChanges()).toBe(true);
+    await change({ name: saved.name });
+    expect(hasUnsavedChanges()).toBe(false);
+    await change({ name: 'قميص قطن' });
+    await save();
+    expect(hasUnsavedChanges()).toBe(false);
+  });
+
+  it('مسودة الإضافة السريعة لم تُحفظ بعد', async () => {
+    await open({ initial: newProductDraft({ name: 'حذاء', branchId: '' }) });
+    expect(hasUnsavedChanges()).toBe(true);
+  });
+
+  it('إضافة سريعة مغلقة، أو أُعيدت إلى البداية، لا تسأل', async () => {
+    await open({ branchId: 'b1' });
+    await change({ name: 'حذاء' });
+    expect(hasUnsavedChanges()).toBe(true);
+    await open({ branchId: 'b1', active: false });
+    expect(hasUnsavedChanges()).toBe(false);
+    await open({ branchId: 'b1' });
+    await act(async () => form.reset());
+    expect(hasUnsavedChanges()).toBe(false);
   });
 });
 

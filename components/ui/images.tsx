@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { translateError } from '@/lib/constants';
 import { IMAGE_ACCEPT, type ImageKind } from '@/lib/image-prepare';
 import { deleteImageObjects, isStoredPath, resolveImageUrl, uploadImage } from '@/lib/supabase';
@@ -120,21 +119,34 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
 /** بعد «تعذّر رفع» و«تعذّرت إضافة». */
 const imagesCount = (n: number) => countText(n, 'صورة واحدة', 'صورتين', 'صور', 'صورة');
 
+/** يُستدعى بـ true عند بدء الرفع وبـ false عند انتهائه (مرة لكل منهما) ومعها ما اكتمل. */
+type OnUploadingChange = (uploading: boolean, uploaded?: string[]) => void;
+
 /**
- * لنموذج فيه أكثر من منتقي صور: هل يوجد رفع جارٍ في أي منها؟
- * تُمرَّر الدالة إلى onUploadingChange في كل منتقٍ، ويُعطَّل زر الحفظ أثناء الرفع.
+ * لنموذج فيه أكثر من منتقي صور: هل يوجد رفع جارٍ في أي منها؟ وأي الصور المرفوعة لم تُستعمل؟
+ * تُمرَّر onUploadingChange إلى كل منتقٍ، ويُعطَّل زر الحفظ أثناء الرفع.
+ * startedWith: صور رُفعت لهذا النموذج قبل فتحه ولم تُحفظ بعد.
  */
-export function useUploading(): [uploading: boolean, onUploadingChange: (uploading: boolean) => void] {
+export function useUploads(startedWith: string[] = []) {
   const [active, setActive] = useState(0);
-  const onUploadingChange = useCallback((uploading: boolean) => setActive((n) => n + (uploading ? 1 : -1)), []);
-  return [active > 0, onUploadingChange];
+  const uploaded = useRef(startedWith);
+  const onUploadingChange: OnUploadingChange = useCallback((uploading, paths = []) => {
+    uploaded.current = [...uploaded.current, ...paths];
+    setActive((n) => n + (uploading ? 1 : -1));
+  }, []);
+  /** بعد نجاح الحفظ لا عند الإزالة: قبله قد تكون الصورة في سجل محفوظ لم يصل ردّه. saved: صور السجل. */
+  const deleteUnused = (saved: (string | null | undefined)[]) => {
+    const unused = uploaded.current.filter((path) => !saved.includes(path));
+    uploaded.current = [];
+    if (unused.length > 0) deleteImageObjects(unused).catch(() => {});
+  };
+  return { uploading: active > 0, onUploadingChange, deleteUnused };
 }
 
 interface UploadOptions {
   folder: string;
   kind?: ImageKind;
-  /** يُستدعى بـ true عند بدء الرفع وبـ false عند انتهائه (مرة لكل منهما). */
-  onUploadingChange?: (uploading: boolean) => void;
+  onUploadingChange?: OnUploadingChange;
 }
 
 /**
@@ -154,7 +166,7 @@ function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
 
   const upload = async (files: File[], onUploaded: (path: string) => void) => {
     const failures: string[] = [];
-    let added = 0;
+    const added: string[] = [];
     onUploadingChange?.(true);
     for (let i = 0; i < files.length && mounted.current; i++) {
       setProgress({ done: i, total: files.length });
@@ -162,18 +174,18 @@ function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
         const path = await uploadImage(folder, files[i], kind);
         if (mounted.current) {
           onUploaded(path);
-          added += 1;
+          added.push(path);
         } else deleteImageObjects([path]).catch(() => {});
       } catch (error) {
         failures.push(translateError(error));
       }
     }
     setProgress(null);
-    onUploadingChange?.(false);
+    onUploadingChange?.(false, added);
     if (failures.length > 0) {
       toastError(`تعذّر رفع ${imagesCount(failures.length)}: ${[...new Set(failures)].join('، ')}`, 6000);
     }
-    const dropped = files.length - added - failures.length;
+    const dropped = files.length - added.length - failures.length;
     if (dropped > 0) toastError(`تعذّرت إضافة ${imagesCount(dropped)}: أُغلق النموذج قبل اكتمال الرفع`, 6000);
   };
 
@@ -539,8 +551,7 @@ export function ImageGallery({
   }, [open]);
 
   if (!open) return null;
-  // في body لا مكانه: حركة البطاقات (transform) تحبس النوافذ الثابتة داخلها
-  return createPortal(
+  return (
     <Modal open onClose={() => onIndexChange(null)} title={title} maxWidth={640}>
       <div className="flex items-center gap-2">
         {navigable && (
@@ -560,8 +571,7 @@ export function ImageGallery({
           {index + 1} / {images.length}
         </p>
       )}
-    </Modal>,
-    document.body,
+    </Modal>
   );
 }
 

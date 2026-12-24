@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useKeptState } from '@/components/keptState';
 import { useRouter } from '@/components/RouterContext';
 import { fetchAllAccounts } from '@/lib/data/accounts';
 import { eventsText, getActorSummariesForActors, zeroSummary } from '@/lib/data/activities';
@@ -43,9 +44,9 @@ export default function ActivitiesList({ type }: { type?: 'merchants' | 'employe
 function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
   const router = useRouter();
   const period = usePeriod('last7');
-  const [scope, setScope] = useState<AccountScope>(initialScope);
-  const [status, setStatus] = useState<AccountFilter>('all');
-  const [search, setSearch] = useState('');
+  const [scope, setScope] = useKeptState<AccountScope>('scope', initialScope);
+  const [status, setStatus] = useKeptState<AccountFilter>('status', 'all');
+  const [search, setSearch] = useKeptState('search', '');
 
   const { data, loading, error, reload } = useLoad<ActivityBundle>(
     period.id,
@@ -107,7 +108,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
                 className="flex items-center gap-1 text-[11.5px] font-semibold text-[var(--primary)] hover:underline"
               >
                 <TrendingUp className="w-3.5 h-3.5" />
-                لوحة الاتجاهات
+                اتجاهات النشاط
               </button>
             }
           />

@@ -67,7 +67,7 @@ describe('ActivityTimeline', () => {
     expect(shown.page.textContent).toContain('لم يسجل المستخدم أي أحداث في هذه الفترة');
 
     await shown.page.button('متاجر').fire('onClick');
-    expect(shown.page.textContent).toContain('لا نتائج مطابقةلا توجد أنشطة مطابقة للفلاتر المحددة');
+    expect(shown.page.textContent).toContain('لا نتائج مطابقةلا توجد نشاطات مطابقة للفلاتر المحددة');
     expect(shown.page.textContent).not.toContain('لم يسجل المستخدم');
   });
 
