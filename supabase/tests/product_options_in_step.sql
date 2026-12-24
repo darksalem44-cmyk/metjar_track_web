@@ -1,4 +1,4 @@
--- اختبار مُشغّلات 20261224150000_product_options_in_step.sql: من يكتب options ومن يكتب الأعمدة القديمة وحدها.
+-- اختبار مُشغّلات 20261224150000_product_options_in_step.sql و20261224170000: من يكتب options ومن يكتب الأعمدة القديمة وحدها.
 -- يُنفَّذ في محرر SQL على قاعدة فيها منتج واحد على الأقل، ويقف عند أول خطأ. ينتهي بـ rollback فلا يغيّر شيئاً.
 begin;
 
@@ -36,6 +36,12 @@ begin
   -- وبعده في المعاملة نفسها يعود أثر النسخة القديمة
   update public.products set price = 70 where id = v_id returning options into v_options;
   assert v_options = jsonb_set(v_before, '{1,price}', '70'), 'سعر نسخة قديمة بعد حفظ جديد: ' || v_options::text;
+
+  -- نسخة قديمة كانت مفتوحة قبل الحفظ الجديد ترسل الصف كله كما قرأته: لكل سعة سعرها، ولا سعة مكررة
+  update public.products set price = 60, price_options = '[]', options = v_before where id = v_id;
+  update public.products set description = 'من نسخة قديمة', price = 100, unit = 'kg', unit_value = 1, variants = '{}',
+    price_options = '[{"price": 60, "unit": "g", "unit_value": 500}]' where id = v_id returning options into v_options;
+  assert v_options = v_before, 'صف قديم كامل بعد حفظ جديد: ' || v_options::text;
 
   -- المراجع لم تصل: variants تُكتب بالرموز بدل الأسماء، ولا يصبح الرمز صنفاً
   update public.products set price = 100, unit = null, unit_value = null, variants = '{أحمر,أزرق}', price_options = '[]',
