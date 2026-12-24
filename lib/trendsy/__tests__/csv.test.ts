@@ -82,6 +82,14 @@ describe('محتوى الملف', () => {
     expect(variantName('ا'.repeat(199))).toBe('ا'.repeat(199));
   });
 
+  it('وصف إنجليزي بلا اسم إنجليزي لا يدخل الملف: ترندسي يرفض الصف كله', () => {
+    const english = (nameEn?: string) =>
+      csv({ category: noFields, products: [simple('a', { nameEn, description: 'قطن', descriptionEn: 'Cotton' })] })
+        .split('\r\n')[1].split(',').slice(1, 4);
+    expect(english()).toEqual(['', 'قطن', '']);
+    expect(english('Shirt')).toEqual(['Shirt', 'قطن', 'Cotton']);
+  });
+
   it('يترك السعر قبل الخصم فارغاً إن تساوى مع السعر بعد التحويل', () => {
     const product = simple(products[0].id, {
       currency: 'USD',
@@ -104,6 +112,11 @@ describe('trendsySkus', () => {
   it('أصناف منتج متعدد الأصناف تُحسب، والرمز المكرر داخل المنتج نفسه لا', () => {
     expect(trendsySkus([coded('aaaaaaaa-1', 'X1'), coded('bbbbbbbb-2', null, 'X1')]).get('aaaaaaaa-1')).toBe('X1-AAAAAA');
     expect(trendsySkus([coded('aaaaaaaa-1', 'X1', 'X1')]).get('aaaaaaaa-1')).toBe('X1');
+  });
+
+  it('الأحرف الكبيرة والصغيرة رمز واحد في ترندسي، والرمز يخرج كما كُتب', () => {
+    const all = [coded('aaaaaaaa-1', 'ab-12'), coded('bbbbbbbb-2', 'AB-12'), coded('cccccccc-3', 'ab-13')];
+    expect([...trendsySkus(all).values()]).toEqual(['ab-12-AAAAAA', 'AB-12-BBBBBB', 'ab-13']);
   });
 
   it('رمز مكرر في أقصى طوله يبقى ضمن 50 حرفاً', () => {

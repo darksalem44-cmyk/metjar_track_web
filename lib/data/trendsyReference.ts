@@ -58,7 +58,14 @@ function mapReference(categories: Row[], attributes: Row[], units: Row[], market
       unit: r.unit ?? undefined,
       options: ((r.options ?? []) as Row[]).map((o) => ({ code: o.code, label: o.label, color: o.color ?? undefined })),
     })),
-    units: units.map((r) => ({ code: r.code, dimension: r.dimension, symbol: r.symbol, nameAr: r.name_ar, sort: r.sort })),
+    units: units.map((r) => ({
+      code: r.code,
+      dimension: r.dimension,
+      symbol: r.symbol,
+      nameAr: r.name_ar,
+      sort: r.sort,
+      isActive: !!r.is_active,
+    })),
     markets: markets.map((r) => ({
       id: r.id,
       code: r.code,
@@ -79,7 +86,7 @@ async function fetchReference(): Promise<TrendsyReference> {
       .select('id, slug, parent_id, root_id, name_ar, name_en, path_ar, depth, sort, is_leaf, is_active, fields')
       .order('sort'),
     supabase.from('trendsy_attributes').select('code, label_ar, type, unit, options').order('code'),
-    supabase.from('trendsy_units').select('code, dimension, symbol, name_ar, sort').order('sort'),
+    supabase.from('trendsy_units').select('code, dimension, symbol, name_ar, sort, is_active').order('sort'),
     supabase.from('trendsy_markets').select('id, code, slug, name_ar, kind, governorate, sort, is_active').order('sort'),
   ]);
   // جدول فارغ بلا خطأ = جلسة منتهية (سياسة القراءة للمسجّلين فقط)؛ لا يُخزَّن فوق نسخة صالحة

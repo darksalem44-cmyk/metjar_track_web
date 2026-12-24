@@ -189,6 +189,8 @@ export interface TrendsyUnit {
   symbol: string;
   nameAr: string;
   sort: number;
+  /** false: سحبها ترندسي. غائبة في نسخة خُزّنت قبل هذا الحقل. */
+  isActive?: boolean;
 }
 
 export interface TrendsyMarket {

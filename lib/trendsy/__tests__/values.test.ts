@@ -102,7 +102,11 @@ describe('المراجع', () => {
   const root = (id: string, sort: number, over = {}) => category({ id, rootId: id, depth: 0, sort, isLeaf: false, nameAr: id, ...over });
   const index = indexReference({
     attributes: [...attributes, { code: 'newer', labelAr: 'نوع جديد', type: 'date' as 'text', options: [] }],
-    units: [{ code: 'g', dimension: 'mass', symbol: 'غ', nameAr: 'غرام', sort: 1 }],
+    units: [
+      { code: 'g', dimension: 'mass', symbol: 'غ', nameAr: 'غرام', sort: 2 },
+      { code: 'gsm', dimension: 'area_density', symbol: 'غ/م²', nameAr: 'غراماج', sort: 1, isActive: false },
+      { code: 'kg', dimension: 'mass', symbol: 'كغ', nameAr: 'كيلوغرام', sort: 1, isActive: true },
+    ],
     markets: [
       { id: 'm2', code: 'M2', slug: 'm2', nameAr: 'مول', kind: 'mall', sort: 2, isActive: true },
       { id: 'm1', code: 'M1', slug: 'm1', nameAr: 'الحميدية', kind: 'souk', sort: 1, isActive: true },
@@ -143,8 +147,14 @@ describe('المراجع', () => {
   });
 
   it('وحدة قديمة خارج وحدات ترندسي تبقى قابلة للاختيار', () => {
-    expect(index.unitChoices('g').map((u) => u.code)).toEqual(['g']);
+    expect(index.unitChoices('g').map((u) => u.code)).toEqual(['kg', 'g']);
     expect(index.unitChoices('carton').at(-1)).toMatchObject({ code: 'carton', nameAr: 'كرتونة' });
+  });
+
+  it('وحدة سحبها ترندسي لا تُختار من جديد، وتبقى لمنتج يحملها', () => {
+    expect(index.unitChoices().map((u) => u.code)).toEqual(['kg', 'g']);
+    expect(index.unitChoices('gsm').map((u) => u.nameAr)).toEqual(['كيلوغرام', 'غرام', 'غراماج']);
+    expect(index.unitSymbol('gsm')).toBe('غ/م²');
   });
 
   it('حقول النموذج: الإلزامية أولاً، وما لا تعريف لخاصيته أو نوعها أحدث يُترك', () => {

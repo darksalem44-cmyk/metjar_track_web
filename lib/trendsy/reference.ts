@@ -36,7 +36,7 @@ export interface TrendsyIndex extends TrendsyLabels {
   roots: TrendsyCategory[];
   /** الأسواق النشطة مجمّعة حسب النوع (العناوين في marketKindLabels). */
   marketGroups: { kind: string; markets: TrendsyMarket[] }[];
-  /** وحدات «وحدة البيع». وحدة الصنف الحالية تبقى قابلة للاختيار ولو لم تكن من وحدات ترندسي. */
+  /** وحدات «وحدة البيع» النشطة. وحدة الصنف الحالية تبقى قابلة للاختيار ولو سُحبت أو لم تكن من وحدات ترندسي. */
   unitChoices(current?: string): TrendsyUnit[];
   /**
    * حقول التصنيف في مستوى واحد، الإلزامية أولاً. حقل لا تعريف لخاصيته أو نوعها أحدث من هذه النسخة
@@ -97,7 +97,7 @@ export function indexReference(reference: TrendsyReference): TrendsyIndex {
   const leaves = active.filter((c) => c.isLeaf);
 
   const labels = trendsyLabels(reference);
-  const units = [...reference.units].sort((a, b) => a.sort - b.sort);
+  const units = reference.units.filter((u) => u.isActive !== false).sort((a, b) => a.sort - b.sort);
 
   const activeMarkets = reference.markets.filter((m) => m.isActive).sort((a, b) => a.sort - b.sort);
   const marketGroups = [...new Set(activeMarkets.map((m) => m.kind))].map((kind) => ({
@@ -115,7 +115,8 @@ export function indexReference(reference: TrendsyReference): TrendsyIndex {
     unitChoices(current) {
       if (!current || units.some((u) => u.code === current)) return units;
       const name = labels.unitSymbol(current);
-      return [...units, { code: current, dimension: '', symbol: name, nameAr: name, sort: units.length }];
+      const withdrawn = reference.units.find((u) => u.code === current);
+      return [...units, withdrawn ?? { code: current, dimension: '', symbol: name, nameAr: name, sort: units.length }];
     },
     formFields(category, level) {
       const fields = (category?.fields ?? [])

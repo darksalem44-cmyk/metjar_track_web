@@ -279,8 +279,8 @@ export function validateDraft(draft: ProductDraft, categories: DraftCategories):
     const identity = optionIdentity(option);
     if (seen.has(identity)) found.option = 'هذا الصنف مكرر';
     seen.add(identity);
-    const sku = cleanSku(option.sku);
-    // ترندسي يرفض المنتج إن تكرر رمز بين أصنافه
+    // ترندسي يرفض المنتج إن تكرر رمز بين أصنافه، ولا يفرّق بين الأحرف الكبيرة والصغيرة
+    const sku = cleanSku(option.sku).toLowerCase();
     if (sku && skus.has(sku)) found.sku ??= 'هذا الرمز مستخدم في صنف آخر';
     skus.add(sku);
     if (Object.keys(found).length > 0) errors.options[option.key] = found;

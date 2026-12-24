@@ -102,17 +102,20 @@ const hexId = (id: string, length: number) => id.replace(/-/g, '').toUpperCase()
 /**
  * رمز كل منتج في ملفات الاستيراد. ترندسي يعرف المنتج برمزه داخل المتجر كله، ويعدّل المنتج الذي يحمل
  * الرمز بدل أن يضيف غيره؛ لذلك يُحسب على كل منتجات المتجر لا على ملف واحد، ولا يتغيّر بين تصدير وآخر:
- * الرمز الذي يتكرر بين منتجين يأخذ أول 6 خانات من معرّف كل منهما.
+ * الرمز الذي يتكرر بين منتجين يأخذ أول 6 خانات من معرّف كل منهما. «ab-12» و«AB-12» رمز واحد في ترندسي.
  */
 export function trendsySkus(storeProducts: Pick<ExportProduct, 'id' | 'options'>[]): Map<string, string> {
   const owners = new Map<string, Set<string>>();
   for (const { id, options } of storeProducts) {
-    for (const { sku } of options) if (sku) owners.set(sku, (owners.get(sku) ?? new Set()).add(id));
+    for (const { sku } of options) {
+      const code = sku?.toLowerCase();
+      if (code) owners.set(code, (owners.get(code) ?? new Set()).add(id));
+    }
   }
   return new Map(
     storeProducts.map(({ id, options: [{ sku }] }) => {
       if (!sku) return [id, `MT-${hexId(id, 12)}`];
-      return [id, owners.get(sku)!.size > 1 ? `${sku.slice(0, SKU_MAX - 7)}-${hexId(id, 6)}` : sku];
+      return [id, owners.get(sku.toLowerCase())!.size > 1 ? `${sku.slice(0, SKU_MAX - 7)}-${hexId(id, 6)}` : sku];
     }),
   );
 }
@@ -162,7 +165,8 @@ function productLine(product: ExportProduct, { category, skus, params, labels }:
     product.name,
     product.nameEn ?? '',
     product.description ?? '',
-    product.descriptionEn ?? '',
+    // ترندسي يرفض الصف إن وصل وصف إنجليزي بلا اسم إنجليزي
+    product.nameEn ? product.descriptionEn ?? '' : '',
     variantName(product, option, labels),
     '',
     skus.get(product.id)!,

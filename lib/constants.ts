@@ -227,7 +227,7 @@ export const roleLabels: Record<UserRole, string> = {
   manager: 'المدير',
 };
 
-/** وحدات قياس المنتج مجمّعة حسب النوع؛ الرمز يُخزَّن في products.unit. */
+/** وحدات قياس المنتج مجمّعة حسب النوع؛ الرمز يُخزَّن في products.unit. ما هو من وحدات ترندسي يأخذ اسمه فيه. */
 const unitGroups: { label: string; units: { value: string; label: string }[] }[] = [
   {
     label: 'الوزن',
@@ -245,7 +245,7 @@ const unitGroups: { label: string; units: { value: string; label: string }[] }[]
     units: [
       { value: 'ml', label: 'مل' },
       { value: 'cl', label: 'سل' },
-      { value: 'l', label: 'لتر' },
+      { value: 'l', label: 'ل' },
       { value: 'gal', label: 'غالون' },
       { value: 'm3', label: 'م³' },
     ],
@@ -253,7 +253,7 @@ const unitGroups: { label: string; units: { value: string; label: string }[] }[]
   {
     label: 'الطول',
     units: [
-      { value: 'mm', label: 'ملم' },
+      { value: 'mm', label: 'مم' },
       { value: 'cm', label: 'سم' },
       { value: 'm', label: 'م' },
       { value: 'in', label: 'إنش' },
@@ -264,6 +264,7 @@ const unitGroups: { label: string; units: { value: string; label: string }[] }[]
     units: [
       { value: 'cm2', label: 'سم²' },
       { value: 'm2', label: 'م²' },
+      { value: 'gsm', label: 'غ/م²' },
     ],
   },
   {
@@ -272,11 +273,12 @@ const unitGroups: { label: string; units: { value: string; label: string }[] }[]
       { value: 'piece', label: 'قطعة' },
       { value: 'pair', label: 'زوج' },
       { value: 'dozen', label: 'دزينة' },
-      { value: 'pack', label: 'عبوة' },
-      { value: 'box', label: 'علبة' },
+      { value: 'pack', label: 'علبة' },
+      { value: 'box', label: 'صندوق' },
       { value: 'carton', label: 'كرتونة' },
       { value: 'bag', label: 'كيس' },
-      { value: 'roll', label: 'لفة' },
+      { value: 'roll', label: 'طاقة' },
+      { value: 'bolt', label: 'ثوب' },
       { value: 'set', label: 'طقم' },
     ],
   },
@@ -346,14 +348,14 @@ const errorMessages: Record<string, string> = {
   'confirmation name does not match': 'الاسم المكتوب لا يطابق الاسم المطلوب',
   'Branch not found or already deleted': 'الفرع غير موجود أو محذوف',
   'Store not found or already deleted': 'المتجر غير موجود أو محذوف',
-  'parent store is not active': 'المتجر الرئيسي غير نشط',
+  'parent store is not active': 'المتجر الرئيسي معطّل',
   'selected parent store does not exist': 'المتجر الرئيسي غير موجود',
   'cannot be attached to a deleted store': 'لا يمكن إضافة فرع إلى متجر محذوف',
   'Only a main store can have branches': 'لا يمكن إضافة فروع إلا لمتجر رئيسي',
   'branch owner must match': 'صاحب الفرع يجب أن يكون صاحب المتجر',
   'can own only one active main store': 'تملك متجراً واحداً فقط. يمكنك إضافة الفروع والمنتجات من صفحة متجرك.',
   'already owns more than one active main store': 'هذا المستخدم يملك أكثر من متجر رئيسي نشط',
-  'selected branch does not exist': 'الفرع المحدد غير موجود أو غير نشط',
+  'selected branch does not exist': 'الفرع المحدد غير موجود أو معطّل',
   'must match the branch parent store': 'الفرع المحدد لا يتبع هذا المتجر',
   // ربط تصنيفات ترندسي
   EDIT_NOT_ALLOWED: 'لا تملك صلاحية تعديل منتجات هذا المتجر',

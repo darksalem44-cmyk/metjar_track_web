@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
@@ -83,8 +82,7 @@ export function PickerDialog({
   const full = max !== undefined && picked.length >= max;
   const shown = status ? [] : groups(search);
 
-  // في body لا مكانها: حركة البطاقات (transform) تحبس النوافذ الثابتة داخلها
-  return createPortal(
+  return (
     <Modal
       open
       onClose={onClose}
@@ -148,7 +146,6 @@ export function PickerDialog({
           ))}
         </div>
       </div>
-    </Modal>,
-    document.body,
+    </Modal>
   );
 }

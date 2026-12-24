@@ -7,6 +7,12 @@ import { AssignedDialog, assignStep, mappingSummary, MappingRow } from '../Categ
 import { ExportSummary, stockQuantity } from '../TrendsyExportPage';
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
+// لا DOM في الاختبارات: النافذة تُرسم مكانها بدل body
+vi.mock('react-dom', async (original) => ({
+  ...(await original<typeof import('react-dom')>()),
+  createPortal: (node: React.ReactNode) => node,
+}));
+vi.stubGlobal('document', { body: {} });
 
 const row = (over: Partial<CategoryMapRow>): CategoryMapRow => ({ category: 'أحذية', total: 10, assigned: 0, targets: [], ...over });
 const text = (node: React.ReactNode) => renderToStaticMarkup(node).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');

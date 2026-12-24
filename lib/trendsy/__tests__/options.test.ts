@@ -174,11 +174,12 @@ describe('validateDraft', () => {
     expect(validateDraft(newProductDraft({ name: 'منتج', options: [a, { ...b, name: 'آخر' }] }), {})).toBeNull();
   });
 
-  it('رمز مكتوب على صنفين: الخطأ على الثاني، ولو كُتب بأرقام عربية', () => {
+  it('رمز مكتوب على صنفين: الخطأ على الثاني، ولو كُتب بأرقام عربية أو بأحرف كبيرة', () => {
     const [a, b, c] = ['6281', ' ٦٢٨١ ', ''].map((sku, i) => ({ ...newOptionDraft(), name: `ص${i}`, sku }));
     const errors = (...options: OptionDraft[]) => validateDraft(newProductDraft({ name: 'منتج', options }), {})?.options;
     expect(errors(a, b, c)).toEqual({ [b.key]: { sku: 'هذا الرمز مستخدم في صنف آخر' } });
     expect(errors(a, c, { ...c, key: 'd', name: 'آخر' })).toBeUndefined();
+    expect(errors({ ...a, sku: 'ab-12' }, { ...b, sku: 'AB-12' })?.[b.key].sku).toBe('هذا الرمز مستخدم في صنف آخر');
     const wrong = { ...a, sku: 'رمز' };
     expect(errors(wrong, { ...b, sku: 'رمز' })?.[b.key].sku).toBe('أحرف إنجليزية وأرقام فقط');
   });

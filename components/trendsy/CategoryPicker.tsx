@@ -4,11 +4,19 @@ import { useState } from 'react';
 import { MAX_EXTRA_CATEGORIES } from '@/lib/trendsy/draft';
 import { productMissingLabels } from '@/lib/trendsy/missing';
 import { categoryName, matchesSearch } from '@/lib/trendsy/reference';
+import type { TrendsyCategory } from '@/lib/types';
 import { useTrendsyReference } from '@/lib/useTrendsyReference';
 import { PickedListField, PickerField, ReferenceRetry, ReferenceStatus } from './FieldParts';
 import { PickerDialog } from './PickerDialog';
 
 const MAX_ROOT_CATEGORIES = 3;
+
+/** لماذا لا يقبل ترندسي منتجاً في تصنيفه المحفوظ، أو null. */
+function categoryWarning(category: TrendsyCategory | undefined, rootIds?: string[]): string | null {
+  if (!category) return null;
+  if (!category.isActive || !category.isLeaf) return 'لم يعد تصنيفاً نهائياً في ترندسي، اختر غيره';
+  return rootIds?.length && !rootIds.includes(category.rootId) ? productMissingLabels.store_category : null;
+}
 
 /**
  * نافذة اختيار تصنيف ترندسي نهائي، مجمّعة تحت التصنيفات الرئيسية.
@@ -78,13 +86,11 @@ export function CategoryField({
 }) {
   const { index, error, retry } = useTrendsyReference();
   const [open, setOpen] = useState(false);
-  const category = index?.category(value);
-  const outsideStore = !!category && !!rootIds?.length && !rootIds.includes(category.rootId);
   return (
     <div>
       <PickerField
         label={label}
-        warning={outsideStore ? productMissingLabels.store_category : null}
+        warning={categoryWarning(index?.category(value), rootIds)}
         text={value && categoryName(index, value)}
         placeholder="اختر التصنيف"
         onOpen={() => setOpen(true)}
@@ -121,12 +127,13 @@ export function ExtraCategoriesField({
   // التصنيف الذي صار أساسياً لا يُحفظ مرتين (draftToInput)
   const extras = value.filter((id) => id !== mainId);
   const label = `تصنيفات إضافية (حتى ${MAX_EXTRA_CATEGORIES})`;
+  const describe = (id: string) => [categoryName(index, id), categoryWarning(index?.category(id), rootIds)].filter(Boolean).join(' — ');
   return (
     <>
       <PickedListField
         label={label}
         placeholder="اختر تصنيفات إضافية"
-        items={extras.map((id) => ({ id, text: categoryName(index, id) }))}
+        items={extras.map((id) => ({ id, text: describe(id) }))}
         onOpen={() => setOpen(true)}
         onRemove={(id) => onChange(extras.filter((x) => x !== id))}
       />

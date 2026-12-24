@@ -166,6 +166,21 @@ describe('اختيار التصنيف', () => {
     expect(markup).not.toContain('تصنيفات هذا المتجر فقط');
   });
 
+  it('تصنيف محفوظ لم يعد يصلح يُنبَّه عليه، أساسياً كان أو إضافياً', () => {
+    const notFinal = 'لم يعد تصنيفاً نهائياً في ترندسي، اختر غيره';
+    const outside = 'التصنيف خارج تصنيفات المتجر';
+    const main = (value: string) => html(<CategoryField value={value} onChange={nothing} rootIds={['clothes']} />);
+    expect(main('old')).toContain(notFinal);
+    expect(main('clothes')).toContain(notFinal);
+    expect(main('raw')).toContain(outside);
+    expect(main('shirts')).not.toMatch(/لم يعد|خارج/);
+
+    const extras = html(<ExtraCategoriesField value={['shirts', 'old', 'raw']} onChange={nothing} mainId="" rootIds={['clothes']} />);
+    expect(extras).toContain('>الألبسة › قمصان<');
+    expect(extras).toContain(`الألبسة › قديم — ${notFinal}`);
+    expect(extras).toContain(`مواد أولية — ${outside}`);
+  });
+
   it('تصنيفات المتجر وحدها مع الملاحظة، وبلا المستثنى', () => {
     const markup = picker({ rootIds: ['clothes'] });
     expect(rows(markup)).toEqual(['قمصان']);

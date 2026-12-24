@@ -1,10 +1,9 @@
 import { supabase } from '@/lib/supabase';
-import { cacheBump } from '@/lib/cache';
 import { translateError } from '@/lib/constants';
 import { effectiveOptions } from '@/lib/trendsy/options';
 import type { ExportProduct } from '@/lib/trendsy/csv';
 import { fetchAllRows, type Row } from './base';
-import { mapProduct } from './products';
+import { bumpProducts, mapProduct } from './products';
 
 export * from './trendsyReference';
 
@@ -63,7 +62,7 @@ export async function assignTrendsyCategory(input: {
     p_overwrite: input.overwrite,
   });
   if (error) throw translateError(error);
-  cacheBump('products');
+  bumpProducts();
   return Number(data ?? 0);
 }
 

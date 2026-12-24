@@ -63,6 +63,12 @@ describe('لقطة الحدث', () => {
     expect(labels).toEqual(['الكمية في الوحدة', 'وحدة البيع', 'أسعار الأصناف الأخرى']);
   });
 
+  it('وحدة البيع باسمها في ترندسي كما في الأصناف: box «صندوق» وpack «علبة»', () => {
+    const unit = (code: string) => eventDetailFields({ unit: code, price_options: [{ unit_value: 12, unit: code, price: 5 }] }, 'product');
+    expect(unit('box').map((f) => f.value)).toEqual(['صندوق', '12 صندوق: 5 ل.س']);
+    expect(unit('pack')[0].value).toBe('علبة');
+  });
+
   it('السعر من الأصناف إن وُجدت، والصفر «بلا سعر»', () => {
     const price = (details: Record<string, unknown>) => eventBriefDetail({ currency: 'USD', ...details }, 'product');
     expect(price({ price: 0, options: [option(12), option(9.5)] })).toBe('السعر: من 9.5 $');
