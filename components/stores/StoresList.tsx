@@ -1,220 +1,152 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from '@/components/RouterContext';
+import { useState } from 'react';
+import { ChevronLeft, MapPin, Phone, Plus, Store as StoreIcon } from 'lucide-react';
+import { LoadError } from '@/components/accounts/AccountParts';
+import { useDebounced } from '@/components/accounts/useDebounced';
+import { useLoad } from '@/components/accounts/useLoad';
 import { useProfile } from '@/components/ProfileContext';
-import { fetchStores, countAllStores } from '@/lib/data/stores';
-import { canCreate } from '@/lib/permissions';
-import type { Store } from '@/lib/types';
-import { PAGE_SIZE } from '@/lib/data/base';
-import { cacheKey, cachedLoad } from '@/lib/cache';
-import { toastError } from '@/lib/toast';
-import { Plus, Store as StoreIcon, MapPin, Phone, ChevronLeft } from 'lucide-react';
-import { formatDistanceText } from '@/lib/utils';
-import { Button, CenteredSpinner, Chip, EmptyState, PaginationFooter } from '@/components/ui/controls';
+import { useRouter } from '@/components/RouterContext';
+import { Button, CenteredSpinner, Chip, EmptyState, PageHeader, PaginationFooter } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
 import { ResolvedImage } from '@/components/ui/images';
+import { usePagedList } from '@/components/ui/usePagedList';
+import { PAGE_SIZE } from '@/lib/data/base';
+import { countAllStores, fetchStores } from '@/lib/data/stores';
+import { formatNumber } from '@/lib/format';
+import { canCreate } from '@/lib/permissions';
+import type { Store } from '@/lib/types';
+import { cn, formatDistanceText } from '@/lib/utils';
 
 export default function StoresList() {
   const router = useRouter();
   const profile = useProfile();
-  const [stores, setStores] = useState<Store[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  /** عدد الصفحات الكلي المحسوب من count:'exact' — أساس المؤشر المرقّم */
-  const [totalPages, setTotalPages] = useState<number | null>(null);
-  /** الإجمالي الكلي للمتاجر (بدون البحث) — يُعرض في الترويسة */
-  const [totalCount, setTotalCount] = useState<number | null>(null);
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const aliveRef = useRef(true);
-
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
   const isMerchant = profile.role === 'merchant';
+  const createdBy = isMerchant ? profile.id : undefined;
+  const [search, setSearch] = useState('');
+  const query = useDebounced(search.trim());
 
-  const load = useCallback(
-    async (query: string, pg: number) => {
-      setLoading(true);
-      const pageKey = cacheKey('stores', `page${pg}:q:${query}:u:${isMerchant ? profile.id : 'all'}`);
-      try {
-        await cachedLoad(
-          pageKey,
-          () =>
-            fetchStores({
-              page: pg,
-              pageSize: PAGE_SIZE,
-              search: query,
-              createdBy: isMerchant ? profile.id : undefined,
-            }),
-          (res) => {
-            if (!aliveRef.current) return;
-            setStores(res.items);
-            setHasMore(res.hasMore);
-            // الكاش يعرض فوراً بلا سبينر، والشبكة تحدّث القائمة بهدوء عند وصولها
-            setLoading(false);
-          },
-        );
-      } catch (e) {
-        if (!aliveRef.current) return;
-        toastError(typeof e === 'string' ? e : 'تعذر تحميل المتاجر');
-        if (typeof e === 'string' && e.includes('المدير قام بتعطيل حسابك')) return;
-      } finally {
-        if (aliveRef.current) setLoading(false);
-      }
-    },
-    [isMerchant, profile.id],
+  const list = usePagedList<Store>({
+    domain: 'stores',
+    query: JSON.stringify({ query, createdBy }),
+    pageSize: PAGE_SIZE,
+    fetchPage: (page) => fetchStores({ page, pageSize: PAGE_SIZE, search: query, createdBy }),
+    fetchCount: () => countAllStores({ search: query, createdBy }),
+    errorText: 'تعذّر تحميل المتاجر',
+  });
+
+  // التاجر يملك متجراً واحداً فقط (كما في الموبايل): لا زر إضافة إلا والعدد معروف وهو صفر
+  const owned = useLoad<number>(
+    createdBy ?? '',
+    async (apply) => apply(createdBy ? await countAllStores({ createdBy }) : 0),
+    '',
+  ).data;
+  const canAdd = isMerchant ? owned === 0 : canCreate(profile);
+  const addButton = canAdd && (
+    <Button onClick={() => router.push({ name: 'store-form' })} icon={<Plus className="h-4 w-4" />}>
+      إضافة متجر
+    </Button>
   );
-
-  // الإجماليات الكلية: عدد الصفحات الكلي للمؤشر المرقّم + عدد المتاجر الكلي للترويسة
-  // (cacheBump('stores') في أي إضافة/تعديل/حذف يبطل المفتاح تلقائياً — لا إجراء إضافي هنا)
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const count = await countAllStores({ createdBy: isMerchant ? profile.id : undefined });
-        if (cancelled) return;
-        setTotalCount(count);
-        setTotalPages(Math.max(1, Math.ceil(count / PAGE_SIZE)));
-      } catch {
-        if (!cancelled) setTotalPages(null); // يبقى الشكل القديم عند فشل العد
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isMerchant, profile.id]);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedQuery(search.trim());
-      setPage(0);
-    }, 400);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  useEffect(() => {
-    load(debouncedQuery, page);
-  }, [debouncedQuery, page, load]);
-
-  const goToPage = (pg: number) => setPage(pg);
-
-  // الإنشاء متاح للمدير والموظف دائماً — لا يتطلب صلاحية التعديل (كما في تطبيق الموبايل)
-  const canAdd = canCreate(profile);
-
-  // التاجر يملك متجراً واحداً فقط (كما في تطبيق الموبايل): زر الإضافة يختفي
-  // فور امتلاكه متجره، ليعرض زر "إضافة فرع" في صفحة المتجر بدلاً منه.
-  const [ownStoreCount, setOwnStoreCount] = useState<number | null>(null);
-  useEffect(() => {
-    if (!isMerchant) return;
-    let cancelled = false;
-    countAllStores({ createdBy: profile.id })
-      .then((c) => {
-        if (!cancelled) setOwnStoreCount(c);
-      })
-      .catch(() => {
-        if (!cancelled) setOwnStoreCount(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isMerchant, profile.id]);
-  // التاجر: الإضافة متاحة فقط قبل امتلاك متجره الأول (بغضّ النظر عن صلاحياته)،
-  // والموظف/المدير: متاح دائماً عبر canAdd.
-  const canAddStore = isMerchant ? ownStoreCount === 0 : canAdd;
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-[18px] font-bold text-[var(--text)]">{isMerchant ? 'متاجري' : 'المتاجر'}</h1>
-          <p className="text-[12px] text-[var(--text-secondary)] flex items-center gap-2">
-            {isMerchant ? 'إدارة المتاجر الخاصة بك' : 'استعراض وإدارة جميع المتاجر'}
-            {totalCount !== null && <Chip tone="primary" label={`العدد الكلي: ${totalCount}`} />}
-          </p>
-        </div>
-        {canAddStore && (
-          <Button onClick={() => router.push({ name: 'store-form' })} icon={<Plus className="w-4 h-4" />}>
-            إضافة متجر
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={isMerchant ? 'متجري' : 'المتاجر'}
+        subtitle={
+          <span className="flex items-center gap-2">
+            <span className="truncate">{isMerchant ? 'إدارة متجرك وفروعه' : 'استعراض وإدارة جميع المتاجر'}</span>
+            {list.total !== null && (
+              <Chip tone="primary" label={`العدد الكلي: ${formatNumber(list.total)}`} className="shrink-0" />
+            )}
+          </span>
+        }
+        trailing={addButton}
+      />
+      <SearchField value={search} onChange={setSearch} placeholder="بحث عن متجر بالاسم..." className="mb-5 max-w-md" />
 
-      <div className="mb-5">
-        <SearchField
-          value={search}
-          onChange={setSearch}
-          placeholder="بحث عن متجر بالاسم..."
-          className="max-w-md"
-        />
-      </div>
-
-      {loading && page === 0 ? (
-        <CenteredSpinner label="جاري تحميل المتاجر..." />
-      ) : stores.length === 0 ? (
-        <EmptyState
-          icon={<StoreIcon className="w-6 h-6" />}
-          title={search ? 'لا توجد نتائج مطابقة' : 'لا توجد متاجر بعد'}
-          subtitle={search ? 'جرّب كلمات بحث مختلفة' : canAddStore ? 'ابدأ بإضافة متجرك الأول' : 'لا توجد متاجر متاحة'}
-          action={canAddStore && !search ? <Button onClick={() => router.push({ name: 'store-form' })} icon={<Plus className="w-4 h-4" />}>إضافة متجر</Button> : undefined}
-        />
+      {list.error ? (
+        <LoadError message={list.error} onRetry={list.reload} />
+      ) : list.loading || (list.refreshing && list.items.length === 0) ? (
+        <CenteredSpinner label="جارٍ تحميل المتاجر..." />
+      ) : list.items.length === 0 ? (
+        list.page > 0 ? (
+          <EmptyState
+            icon={<StoreIcon />}
+            title="لا متاجر في هذه الصفحة"
+            action={<Button onClick={() => list.goToPage(0)}>العودة إلى الصفحة الأولى</Button>}
+          />
+        ) : (
+          <EmptyState
+            icon={<StoreIcon />}
+            title={query ? 'لا توجد نتائج مطابقة' : 'لا توجد متاجر حتى الآن'}
+            subtitle={query ? 'جرّب كلمات بحث مختلفة' : undefined}
+            action={!query && addButton}
+          />
+        )
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {stores.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => router.push({ name: 'store-details', storeId: s.id })}
-                className="anim-enter group text-start card card-hover overflow-hidden"
-              >
-                <div className="h-32 bg-[var(--surface-variant)] overflow-hidden">
-                  <ResolvedImage src={s.coverImageUrls[0] ?? s.signageImageUrl} alt={s.name} className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]" />
-                </div>
-                <div className="p-3.5">
-                  <p className="text-[14px] font-bold text-[var(--text)] truncate">{s.name}</p>
-                  <div className="mt-1.5 space-y-1">
-                    {s.address && (
-                      <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] truncate">
-                        <MapPin className="w-3 h-3 shrink-0 text-[var(--text-muted)]" />
-                        {s.address}
-                      </p>
-                    )}
-                    {s.phone && (
-                      <p className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                        <Phone className="w-3 h-3 shrink-0 text-[var(--text-muted)]" />
-                        <span dir="ltr">{s.phone}</span>
-                      </p>
-                    )}
-                    {s.actualDistance && s.actualDistance > 0 && (
-                      <p className="text-[11px] text-[var(--primary)] font-semibold">
-                        {formatDistanceText(s.actualDistance)}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between mt-2.5 pt-2.5 border-t border-[var(--border)]">
-                    <span className="text-[11px] font-semibold text-[var(--primary)]">استعراض التفاصيل</span>
-                    <ChevronLeft className="w-3.5 h-3.5 text-[var(--primary)] transition-transform duration-[var(--dur-2)] ease-[var(--ease-out)] group-hover:-translate-x-1" />
-                  </div>
-                </div>
-              </button>
+          <div
+            aria-busy={list.refreshing}
+            className={cn('grid grid-cols-1 gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3', list.refreshing && 'opacity-60')}
+          >
+            {list.items.map((store) => (
+              <StoreCard
+                key={store.id}
+                store={store}
+                showDistance={profile.role === 'manager'}
+                onOpen={() => router.push({ name: 'store-details', storeId: store.id })}
+              />
             ))}
           </div>
           <PaginationFooter
-            page={page}
-            hasMore={hasMore}
-            total={totalPages ?? undefined}
-            onPage={goToPage}
-            onPrev={() => goToPage(page - 1)}
-            onNext={() => goToPage(page + 1)}
+            page={list.page}
+            hasMore={list.hasMore}
+            total={list.pageCount ?? undefined}
+            onPage={list.goToPage}
+            onPrev={() => list.goToPage(list.page - 1)}
+            onNext={() => list.goToPage(list.page + 1)}
+            loading={list.refreshing}
           />
         </>
       )}
     </div>
+  );
+}
+
+function StoreCard({ store, showDistance, onOpen }: { store: Store; showDistance: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className="card card-hover group overflow-hidden text-start">
+      <div className="h-32 overflow-hidden bg-[var(--surface-variant)]">
+        <ResolvedImage
+          src={store.coverImageUrls[0] ?? store.signageImageUrl}
+          alt={store.name}
+          className="h-full w-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]"
+        />
+      </div>
+      <div className="p-3.5">
+        <p className="truncate text-[14px] font-bold text-[var(--text)]">{store.name}</p>
+        <div className="mt-1.5 space-y-1 text-[11px] text-[var(--text-secondary)]">
+          {store.address && (
+            <p className="flex items-center gap-1.5">
+              <MapPin className="h-3 w-3 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              <span className="truncate">{store.address}</span>
+            </p>
+          )}
+          {store.phone && (
+            <p className="flex items-center gap-1.5">
+              <Phone className="h-3 w-3 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              <span dir="ltr">{store.phone}</span>
+            </p>
+          )}
+          {showDistance && !!store.actualDistance && (
+            <p className="font-semibold text-[var(--primary)]">المسافة الفعلية: {formatDistanceText(store.actualDistance)}</p>
+          )}
+        </div>
+        <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2.5 text-[var(--primary)]">
+          <span className="text-[11px] font-semibold">استعراض التفاصيل</span>
+          <ChevronLeft className="h-3.5 w-3.5 transition-transform duration-[var(--dur-2)] ease-[var(--ease-out)] group-hover:-translate-x-1" aria-hidden="true" />
+        </div>
+      </div>
+    </button>
   );
 }

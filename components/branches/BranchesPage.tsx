@@ -1,182 +1,143 @@
-﻿'use client';
+'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from '@/components/RouterContext';
+import { useState } from 'react';
+import { ChevronLeft, Hash, Pencil, Plus, Split, Trash2 } from 'lucide-react';
+import { LoadError } from '@/components/accounts/AccountParts';
+import { useLoad } from '@/components/accounts/useLoad';
 import { useProfile } from '@/components/ProfileContext';
-import { fetchBranchesByStore, deleteBranch, mapBranch } from '@/lib/data/branches';
-import { fetchStoreById, canEditStore, canDeleteStore } from '@/lib/data/stores';
-import { deleteImageObjects, filterStoredPaths } from '@/lib/supabase';
+import { useRouter } from '@/components/RouterContext';
+import { DeleteDialog } from '@/components/stores/EntityInfo';
+import { Button, CenteredSpinner, Chip, EmptyState, PageHeader } from '@/components/ui/controls';
 import { cacheKey, cachedLoad } from '@/lib/cache';
+import { deleteBranch, fetchBranchesByStore } from '@/lib/data/branches';
+import { fetchStoreById } from '@/lib/data/stores';
+import { canDelete, canEdit } from '@/lib/permissions';
 import type { Branch } from '@/lib/types';
-import { toastError, toastSuccess } from '@/lib/toast';
-import { PageHeader, Chip, Button, CenteredSpinner, EmptyState } from '@/components/ui/controls';
-import { ConfirmDialog } from '@/components/ui/modals';
-import { TextField } from '@/components/ui/fields';
-import { Split, Pencil, Trash2, Plus, ChevronRight, Hash } from 'lucide-react';
+
+interface BranchList {
+  branches: Branch[];
+  storeName: string;
+}
 
 export default function BranchesPage({ storeId }: { storeId: string }) {
   const router = useRouter();
   const profile = useProfile();
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [storeName, setStoreName] = useState('');
-  const [loading, setLoading] = useState(true);
+  const editable = canEdit(profile);
+  const deletable = canDelete(profile);
   const [target, setTarget] = useState<Branch | null>(null);
-  const [deleteName, setDeleteName] = useState('');
-  const [deleting, setDeleting] = useState(false);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const { data, error, reload } = useLoad<BranchList>(
+    storeId,
+    (apply) =>
+      cachedLoad(
+        cacheKey('branches', `list:${storeId}`),
+        async () => {
+          const [branches, store] = await Promise.all([fetchBranchesByStore(storeId), fetchStoreById(storeId)]);
+          return { branches, storeName: store?.name ?? '' };
+        },
+        apply,
+      ),
+    'تعذّر تحميل الفروع',
+  );
 
-  useEffect(() => {
-    let disposed = false;
-    (async () => {
-      try {
-        await cachedLoad(
-          cacheKey('branches', `list:${storeId}`),
-          async () => {
-            const [br, store] = await Promise.all([fetchBranchesByStore(storeId), fetchStoreById(storeId)]);
-            return { branches: br, storeName: store?.name ?? '' };
-          },
-          (bundle) => {
-            if (disposed) return;
-            setBranches(bundle.branches);
-            setStoreName(bundle.storeName);
-            setLoading(false);
-          },
-        );
-      } catch (e) {
-        if (!disposed) toastError(typeof e === 'string' ? e : 'تعذر تحميل الفروع');
-      } finally {
-        if (!disposed) setLoading(false);
-      }
-    })();
-    return () => {
-      disposed = true;
-    };
-  }, [storeId]);
+  const branches = data?.branches.filter((branch) => !deletedIds.includes(branch.id));
 
-  if (loading) return <CenteredSpinner label="جاري تحميل الفروع..." />;
-
-  const editable = canEditStore(profile);
-  const deletable = canDeleteStore(profile);
-
-  const confirmDelete = async () => {
-    if (!target) return;
-    if (deleteName.trim() !== target.name) {
-      toastError('اسم الفرع غير مطابق. تأكد من كتابته بشكل صحيح.');
-      return;
-    }
-    setDeleting(true);
-    try {
-      await deleteBranch(target.id, deleteName.trim());
-      const toDelete = filterStoredPaths([
-        ...(target.coverImageUrls ?? []),
-        target.signageImageUrl,
-        target.shamcashQrImageUrl,
-        target.paymeraQrImageUrl,
-      ]);
-      try {
-        await deleteImageObjects(toDelete);
-      } catch {
-        // تجاهل
-      }
-      toastSuccess('تم حذف الفرع بنجاح');
-      setBranches(branches.filter((b) => b.id !== target.id));
-      setTarget(null);
-      setDeleteName('');
-    } catch (err) {
-      toastError(typeof err === 'string' ? err : 'تعذر حذف الفرع');
-    } finally {
-      setDeleting(false);
-    }
-  };
+  const addButton = editable && (
+    <Button onClick={() => router.push({ name: 'branch-form', storeId })} icon={<Plus className="h-4 w-4" />}>
+      إضافة فرع
+    </Button>
+  );
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader
-        title="الفروع"
-        subtitle={storeName}
-        onBack={() => router.pop()}
-        trailing={
-          editable && (
-            <Button onClick={() => router.push({ name: 'branch-form', storeId })} icon={<Plus className="w-4 h-4" />}>
-              إضافة فرع
-            </Button>
-          )
-        }
-      />
+      <PageHeader title="فروع المتجر" subtitle={data?.storeName} onBack={() => router.pop()} trailing={addButton} />
 
-      {branches.length === 0 ? (
-        <EmptyState
-          icon={<Split className="w-6 h-6" />}
-          title="لا توجد فروع"
-          subtitle="أضف فرعاً جديداً للمتجر"
-          action={editable && <Button onClick={() => router.push({ name: 'branch-form', storeId })} icon={<Plus className="w-4 h-4" />}>إضافة فرع</Button>}
-        />
+      {branches ? (
+        branches.length === 0 ? (
+          <EmptyState icon={<Split />} title="لا توجد فروع لهذا المتجر" action={addButton} />
+        ) : (
+          <div className="grid grid-cols-1 gap-3">
+            {branches.map((branch) => (
+              <BranchRow
+                key={branch.id}
+                branch={branch}
+                onOpen={() => router.push({ name: 'branch-details', storeId, branchId: branch.id })}
+                onEdit={editable ? () => router.push({ name: 'branch-form', storeId, branchId: branch.id }) : undefined}
+                onDelete={deletable ? () => setTarget(branch) : undefined}
+              />
+            ))}
+          </div>
+        )
+      ) : error ? (
+        <LoadError message={error} onRetry={reload} />
       ) : (
-        <div className="grid grid-cols-1 gap-3">
-          {branches.map((b) => (
-            <div
-              key={b.id}
-              className="card p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <button onClick={() => router.push({ name: 'branch-details', storeId, branchId: b.id })} className="flex items-start gap-3 text-start flex-1 min-w-0">
-                  <span className="grid place-items-center w-10 h-10 rounded-xl bg-[var(--primary-surface)] text-[var(--primary)] shrink-0">
-                    <Split className="w-5 h-5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[14px] font-bold text-[var(--text)]">{b.name}</span>
-                      {b.branchCode && (
-                        <Chip tone="purple" icon={<Hash className="w-3 h-3" />} label={`الرمز ${b.branchCode}`} />
-                      )}
-                      <Chip tone={b.isActive ? 'success' : 'warning'} label={b.isActive ? 'نشط' : 'معطّل'} />
-                    </span>
-                    <span className="block text-[12px] text-[var(--text-secondary)] mt-1.5">
-                      {(b.phone ?? b.address) || 'بدون تفاصيل'}
-                    </span>
-                  </span>
-                </button>
-                <div className="flex items-center gap-1 shrink-0">
-                  {editable && (
-                    <button onClick={() => router.push({ name: 'branch-form', storeId, branchId: b.id })} className="action-btn">
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                  )}
-                  {deletable && (
-                    <button onClick={() => { setTarget(b); setDeleteName(''); }} className="action-btn text-[var(--error)]">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                  <button onClick={() => router.push({ name: 'branch-details', storeId, branchId: b.id })} className="action-btn">
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        <CenteredSpinner label="جارٍ تحميل الفروع..." />
       )}
 
-      <ConfirmDialog
-        open={!!target}
-        title="حذف الفرع"
-        confirmText="حذف نهائي"
-        loading={deleting}
-        onClose={() => setTarget(null)}
-        onConfirm={confirmDelete}
-      >
-        <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-          سيتم تعطيل الفرع «{target?.name}». لن يتم حذف البيانات نهائياً. للمتابعة اكتب اسم الفرع.
-        </p>
-        <TextField
-          label="اكتب اسم الفرع للتأكيد"
-          value={deleteName}
-          onChange={(e) => setDeleteName(e.target.value)}
-          placeholder={target?.name}
-          className="mt-3"
+      {target && (
+        <DeleteDialog
+          title="حذف الفرع"
+          message={'سيتم تعطيل الفرع.\nلن يتم حذف البيانات نهائياً.'}
+          name={target.name}
+          successText="تم حذف الفرع بنجاح"
+          errorText="تعذّر حذف الفرع"
+          remove={(name) => deleteBranch(target.id, name)}
+          onClose={() => setTarget(null)}
+          onDeleted={() => {
+            setDeletedIds([...deletedIds, target.id]);
+            setTarget(null);
+          }}
         />
-      </ConfirmDialog>
+      )}
     </div>
   );
 }
 
-export { mapBranch };
+function BranchRow({
+  branch,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  branch: Branch;
+  onOpen: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <div className="card card-hover flex items-center gap-1 p-4">
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-start">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--primary-surface)] text-[var(--primary)]">
+          <Split className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="break-words text-[14px] font-bold text-[var(--text)]">{branch.name}</span>
+            {branch.branchCode && (
+              <Chip
+                tone="purple"
+                icon={<Hash className="h-3 w-3" />}
+                label={<span>الرمز <bdi dir="ltr">{branch.branchCode}</bdi></span>}
+              />
+            )}
+            <Chip tone={branch.isActive ? 'success' : 'warning'} label={branch.isActive ? 'نشط' : 'معطّل'} />
+          </span>
+          <span className="mt-1.5 block truncate text-[12px] text-[var(--text-secondary)]">
+            {branch.phone ? <bdi dir="ltr">{branch.phone}</bdi> : branch.address || 'بدون تفاصيل'}
+          </span>
+        </span>
+      </button>
+      {onEdit && (
+        <button type="button" onClick={onEdit} aria-label={`تعديل ${branch.name}`} className="action-btn shrink-0">
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+      {onDelete && (
+        <button type="button" onClick={onDelete} aria-label={`حذف ${branch.name}`} className="action-btn shrink-0 text-[var(--error)]">
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+      <ChevronLeft className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+    </div>
+  );
+}

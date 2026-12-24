@@ -1,374 +1,275 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from '@/components/RouterContext';
+import { useEffect, useState } from 'react';
+import { Lock, ShoppingBag, Store as StoreIcon } from 'lucide-react';
 import { useProfile } from '@/components/ProfileContext';
+import { useRouter } from '@/components/RouterContext';
+import { EditLoader } from '@/components/forms/EditLoader';
+import type { EntityErrors, EntityWarnings } from '@/components/forms/entityDraft';
+import { LocationSection } from '@/components/forms/LocationSection';
 import {
-  createStore,
-  updateStore,
-  fetchStoreById,
-  countAllStores,
-  canEditStore,
-} from '@/lib/data/stores';
-import { deleteImageObjects, isStoredPath } from '@/lib/supabase';
+  FormActions,
+  FormSection,
+  HoursSection,
+  ImagesSection,
+  NotesAndCustomFields,
+  PhoneAndAddress,
+  WalletsSection,
+} from '@/components/forms/SharedFormParts';
+import { useEntityForm } from '@/components/forms/useEntityForm';
+import { useErrorFocus } from '@/components/forms/useErrorFocus';
+import { RootCategoriesField } from '@/components/trendsy/CategoryPicker';
+import { FieldBlock } from '@/components/trendsy/FieldParts';
+import { MarketField } from '@/components/trendsy/MarketField';
+import { Button, EmptyState, PageHeader } from '@/components/ui/controls';
+import { CategoryAutocomplete, TextArea, TextField } from '@/components/ui/fields';
+import { SingleImagePicker } from '@/components/ui/images';
+import { Modal } from '@/components/ui/modals';
+import { weekDayLabels } from '@/lib/constants';
+import { canEditStore, countAllStores, fetchStoreById } from '@/lib/data/stores';
+import { normalizeDigits } from '@/lib/format';
+import { toastSuccess } from '@/lib/toast';
 import type { Store } from '@/lib/types';
-import { nameValidator, addressValidator, phoneValidator, isFormValid } from '@/lib/utils';
-import { toastError, toastSuccess } from '@/lib/toast';
-import { Button, CenteredSpinner, PageHeader } from '@/components/ui/controls';
-import {
-  TextField,
-  TextArea,
-  CategoryAutocomplete,
-} from '@/components/ui/fields';
-import { ImagePicker, SingleImagePicker } from '@/components/ui/images';
-import { WalletFields, CustomFieldsEditor } from '@/components/forms/SharedFormParts';
-import dynamic from 'next/dynamic';
-import { Clock, Store as StoreIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { weekDays } from './entityText';
+import { ONE_STORE_ONLY, saveNewStore, saveStoreEdit } from './saveStore';
+import { storeDraft, type StoreDraft } from './storeDraft';
 
-const LocationMap = dynamic(() => import('@/components/ui/LocationMap'), { ssr: false });
+const DESCRIPTION_MAX = 1000;
+const NAME_EN_MAX = 200;
 
 export default function StoreForm({ storeId }: { storeId?: string }) {
   const router = useRouter();
   const profile = useProfile();
+  if (!storeId) return <StoreFormBody />;
+  if (!canEditStore(profile)) {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title="تعديل المتجر" onBack={() => router.pop()} />
+        <EmptyState icon={<Lock />} title="ليس لديك صلاحية لتعديل المتاجر" />
+      </div>
+    );
+  }
+  return (
+    <EditLoader id={storeId} load={fetchStoreById} title="تعديل المتجر" missingText="تعذّر العثور على المتجر">
+      {(store) => <StoreFormBody original={store} />}
+    </EditLoader>
+  );
+}
 
-  const [loading, setLoading] = useState(!!storeId);
-  const [saving, setSaving] = useState(false);
+function StoreFormBody({ original }: { original?: Store }) {
+  const router = useRouter();
+  const profile = useProfile();
+  const form = useEntityForm(() => storeDraft(original), {
+    adding: !original,
+    nameLabel: 'اسم المتجر',
+    errorText: 'تعذّر حفظ المتجر',
+  });
+  const { draft, update, errors, warnings, device } = form;
+  const fieldsRef = useErrorFocus(form.rejectedSaves);
+  const [created, setCreated] = useState<Store | null>(null);
+  const upload = { folder: `stores/${profile.id}/`, onUploadingChange: form.onUploadingChange };
+  const limitedToOne = !original && profile.role === 'merchant';
+  const ownsStore = useOwnsStore(limitedToOne ? profile.id : undefined);
 
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [commercialRegister, setCommercialRegister] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [openAt, setOpenAt] = useState('08:00');
-  const [closeAt, setCloseAt] = useState('');
-  const [notes, setNotes] = useState('');
-  const [position, setPosition] = useState<{ latitude: number; longitude: number } | undefined>();
-  const [coverImageUrls, setCoverImageUrls] = useState<string[]>([]);
-  const [signageImageUrl, setSignageImageUrl] = useState<string | undefined>();
-  const [shamcashWalletId, setShamcashWalletId] = useState('');
-  const [shamcashQr, setShamcashQr] = useState<string | undefined>();
-  const [paymeraWalletId, setPaymeraWalletId] = useState('');
-  const [paymeraQr, setPaymeraQr] = useState<string | undefined>();
-  const [customFields, setCustomFields] = useState<{ label: string; value: string }[]>([]);
-
-  const [original, setOriginal] = useState<Store | null>(null);
-  const [errors, setErrors] = useState<Record<string, string | null>>({});
-  /** عدد متاجر التاجر الحالية — لفرض قيد "متجر واحد لكل تاجر" كما في الموبايل */
-  const [ownStoreCount, setOwnStoreCount] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!storeId) return;
-    (async () => {
-      const store = await fetchStoreById(storeId);
-      if (!store) {
-        toastError('تعذر العثور على المتجر');
-        router.pop();
-        return;
-      }
-      setOriginal(store);
-      setName(store.name);
-      setCategory(store.category ?? '');
-      setCommercialRegister(store.commercialRegister ?? '');
-      setPhone(store.phone ?? '');
-      setAddress(store.address ?? '');
-      setOpenAt(store.openAt || '08:00');
-      setCloseAt(store.closeAt ?? '');
-      setNotes(store.notes ?? '');
-      if (store.latitude && store.longitude) {
-        setPosition({ latitude: store.latitude, longitude: store.longitude });
-      }
-      setCoverImageUrls(store.coverImageUrls ?? []);
-      setSignageImageUrl(store.signageImageUrl);
-      setShamcashWalletId(store.shamcashWalletId ?? '');
-      setShamcashQr(store.shamcashQrImageUrl);
-      setPaymeraWalletId(store.paymeraWalletId ?? '');
-      setPaymeraQr(store.paymeraQrImageUrl);
-      setCustomFields(
-        Object.entries(store.customFields ?? {}).map(([k, v]) => ({
-          label: k,
-          value: String(v),
-        })),
-      );
-      setLoading(false);
-    })();
-  }, [storeId, router]);
-
-  // التاجر يملك متجراً واحداً فقط: نعرف عدد متاجره قبل السماح بالإنشاء
-  useEffect(() => {
-    if (storeId || profile.role !== 'merchant') return;
-    let cancelled = false;
-    countAllStores({ createdBy: profile.id })
-      .then((c) => {
-        if (!cancelled) setOwnStoreCount(c);
-      })
-      .catch(() => {
-        if (!cancelled) setOwnStoreCount(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId, profile.role, profile.id]);
-
-  const validate = () => {
-    const e: Record<string, string | null> = {
-      name: nameValidator(name),
-      address: address ? addressValidator(address) : null,
-      phone: phone ? phoneValidator(phone) : null,
-    };
-    setErrors(e);
-    return isFormValid(e);
-  };
-
-  const submit = async () => {
-    // قيد الموبايل: التاجر يملك متجراً واحداً فقط — فحص أخير قبل الإدخال
-    if (!storeId && profile.role === 'merchant') {
-      try {
-        const owned = await countAllStores({ createdBy: profile.id });
-        if (owned >= 1) {
-          toastError('تملك متجراً واحداً فقط. يمكنك إضافة الفروع والمنتجات من صفحة متجرك.');
-          return;
-        }
-      } catch {
-        // تعذر العدّ — نكمل ويتولّى الخادم الباقي
-      }
-    }
-    if (!validate()) {
-      toastError('يرجى مراجعة الحقول المحددة');
+  const save = async (retry: boolean) => {
+    if (original) {
+      await saveStoreEdit(draft, original);
+      toastSuccess('تم حفظ التعديلات بنجاح');
+      if (form.isOpen()) router.pop();
       return;
     }
-    setSaving(true);
-    try {
-      const input = {
-        name: name.trim(),
-        category: category.trim() || undefined,
-        commercialRegister: commercialRegister.trim() || undefined,
-        phone: phone.trim() || undefined,
-        address: address.trim() || undefined,
-        latitude: position?.latitude,
-        longitude: position?.longitude,
-        openAt,
-        closeAt: closeAt || undefined,
-        notes: notes.trim() || undefined,
-        coverImageUrls,
-        signageImageUrl,
-        shamcashWalletId: shamcashWalletId.trim() || undefined,
-        shamcashQrImageUrl: shamcashQr,
-        paymeraWalletId: paymeraWalletId.trim() || undefined,
-        paymeraQrImageUrl: paymeraQr,
-        customFields: Object.fromEntries(
-          customFields.filter((f) => f.label.trim()).map((f) => [f.label.trim(), f.value.trim()]),
-        ),
-      };
-
-      if (storeId && original) {
-        const removedCover = original.coverImageUrls.filter((p) => !coverImageUrls.includes(p));
-        const removedSignage =
-          original.signageImageUrl && original.signageImageUrl !== signageImageUrl
-            ? [original.signageImageUrl]
-            : [];
-        const removedShamcash =
-          original.shamcashQrImageUrl && original.shamcashQrImageUrl !== shamcashQr
-            ? [original.shamcashQrImageUrl]
-            : [];
-        const removedPaymera =
-          original.paymeraQrImageUrl && original.paymeraQrImageUrl !== paymeraQr
-            ? [original.paymeraQrImageUrl]
-            : [];
-        await updateStore(storeId, input);
-        const toDelete = [...removedCover, ...removedSignage, ...removedShamcash, ...removedPaymera].filter(
-          isStoredPath,
-        );
-        try {
-          await deleteImageObjects(toDelete);
-        } catch {
-          // تجاهل فشل حذف الصور
-        }
-        toastSuccess('تم تحديث المتجر بنجاح');
-        router.pop();
-      } else {
-        const created = await createStore(input, profile.id);
-        toastSuccess('تم إضافة المتجر بنجاح');
-        router.replace({ name: 'store-details', storeId: created.id });
-      }
-    } catch (err) {
-      toastError(typeof err === 'string' ? err : 'تعذر حفظ المتجر');
-    } finally {
-      setSaving(false);
-    }
+    const store = await saveNewStore(draft, { id: form.newId, profile, position: device.position, retry });
+    // من غادر النموذج أثناء الحفظ لا يرى السؤال التالي، ويجب أن يعرف أن متجره حُفظ
+    if (form.isOpen()) setCreated(store);
+    else toastSuccess('تم إنشاء المتجر بنجاح');
   };
 
-  const folder = useMemo(() => `stores/${profile.id}/`, [profile.id]);
-
-  if (loading) return <CenteredSpinner label="جاري تحميل بيانات المتجر..." />;
-
-  // الإنشاء متاح للموظف والمدير دائماً؛ التعديل يتطلب صلاحية can_edit (كما في تطبيق الموبايل)
-  const editable = !storeId || canEditStore(profile);
+  /** صفحة المتجر تحلّ محل النموذج، وفوقها رمز QR لمن أجّل المنتجات (كما في الموبايل). */
+  const leaveTo = (storeId: string, showQr: boolean) => {
+    router.replace({ name: 'store-details', storeId });
+    if (showQr) router.push({ name: 'store-qr', storeId });
+  };
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader
-        title={storeId ? 'تعديل المتجر' : 'إضافة متجر'}
-        subtitle={storeId ? name : 'أدخل بيانات المتجر الجديد'}
-        onBack={() => router.pop()}
-      />
+      <PageHeader title={original ? 'تعديل المتجر' : 'إضافة متجر جديد'} subtitle={original?.name} onBack={form.leave} />
 
-      {!editable && <p className="mb-4 text-[12px] text-[var(--error)]">ليس لديك صلاحية لتعديل المتاجر.</p>}
-
-      {!storeId && profile.role === 'merchant' && ownStoreCount === 0 && (
-        <p className="mb-4 text-[12px] text-[var(--text-secondary)]">
-          بصفتك تاجراً يمكنك امتلاك متجر واحد فقط. بعد إنشائه يمكنك إضافة الفروع والمنتجات من صفحته.
+      {limitedToOne && ownsStore !== null && (
+        <p className={cn('mb-4 text-[12px]', ownsStore ? 'text-[var(--error)]' : 'text-[var(--text-secondary)]')}>
+          {ownsStore
+            ? ONE_STORE_ONLY
+            : 'بصفتك تاجراً يمكنك امتلاك متجر واحد فقط. بعد إنشائه يمكنك إضافة الفروع والمنتجات من صفحته.'}
         </p>
       )}
 
-      <div className="space-y-5">
-        <section className="card p-4 space-y-4">
-          <div className="flex items-center gap-2">
-            <StoreIcon className="w-4 h-4 text-[var(--primary)]" />
-            <h3 className="text-[14px] font-bold text-[var(--text)]">البيانات الأساسية</h3>
-          </div>
+      {/* ما يُكتب أثناء الحفظ لن يُحفظ */}
+      <fieldset ref={fieldsRef} disabled={form.saving} className="min-w-0 space-y-5">
+        <FormSection title="البيانات الأساسية" icon={<StoreIcon />}>
           <TextField
             label="اسم المتجر"
             required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            value={draft.name}
+            onChange={(e) => update({ name: e.target.value })}
             placeholder="مثال: سوبر ماركت النور"
             error={errors.name}
-            disabled={!editable}
           />
           <CategoryAutocomplete
-            label="التصنيف / النشاط التجاري"
-            value={category}
-            onChange={setCategory}
+            label="الفئة"
+            value={draft.category}
+            onChange={(category) => update({ category })}
             placeholder="اختر أو اكتب الفئة"
-            disabled={!editable}
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <TextField
-              label="رقم الهاتف"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="09xxxxxxxx"
-              dir="ltr"
-              error={errors.phone}
-              disabled={!editable}
-            />
-            <TextField
-              label="السجل التجاري"
-              value={commercialRegister}
-              onChange={(e) => setCommercialRegister(e.target.value)}
-              placeholder="رقم السجل التجاري"
-              disabled={!editable}
-            />
-          </div>
+          <PhoneAndAddress draft={draft} update={update} errors={errors} warnings={warnings} />
           <TextField
-            label="العنوان"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="وصف العنوان"
-            error={errors.address}
-            disabled={!editable}
+            label="السجل التجاري"
+            value={draft.commercialRegister}
+            onChange={(e) => update({ commercialRegister: normalizeDigits(e.target.value) })}
+            placeholder="رقم السجل التجاري"
+            hint="بإدخالك رقم السجل التجاري تحصل على رمز QR للمتجر"
           />
-        </section>
+        </FormSection>
 
-        <section className="card p-4 space-y-4">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-[var(--primary)]" />
-            <h3 className="text-[14px] font-bold text-[var(--text)]">ساعات العمل</h3>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <TextField
-              label="وقت الافتتاح"
-              type="time"
-              value={openAt}
-              onChange={(e) => setOpenAt(e.target.value)}
-              disabled={!editable}
-            />
-            <TextField
-              label="وقت الإغلاق"
-              type="time"
-              value={closeAt}
-              onChange={(e) => setCloseAt(e.target.value)}
-              disabled={!editable}
-            />
-          </div>
-        </section>
+        <TrendsySection draft={draft} update={update} errors={errors} warnings={warnings} upload={upload} />
+        <HoursSection draft={draft} update={update} />
+        <LocationSection
+          value={draft.position}
+          onChange={(position) => update({ position })}
+          start={device.position}
+          locating={device.locating}
+          onLocate={device.locate}
+        />
+        <ImagesSection draft={draft} update={update} signageLabel="لافتة المتجر" {...upload} />
+        <WalletsSection draft={draft} update={update} errors={errors} {...upload} />
+        <NotesAndCustomFields draft={draft} update={update} errors={errors} />
 
-        <section className="card p-4 space-y-3">
-          <h3 className="text-[14px] font-bold text-[var(--text)]">الموقع على الخريطة</h3>
-          <LocationMap center={position} onSelect={editable ? setPosition : undefined} />
-          {position && (
-            <p className="text-[12px] text-[var(--text-secondary)] text-center">
-              الإحداثيات: {position.latitude.toFixed(5)}، {position.longitude.toFixed(5)}
-            </p>
-          )}
-        </section>
+        <FormActions
+          label={original ? 'حفظ التعديلات' : 'إضافة المتجر'}
+          saving={form.saving}
+          uploading={form.uploading}
+          locating={device.locating}
+          onCancel={form.leave}
+          onSave={() => form.submit(save)}
+        />
+      </fieldset>
 
-        <section className="card p-4 space-y-4">
-          <h3 className="text-[14px] font-bold text-[var(--text)]">الصور</h3>
-          <SingleImagePicker
-            label="لافتة المتجر"
-            value={signageImageUrl}
-            onChange={setSignageImageUrl}
-            folder={folder}
-            hint="صورة اللافتة الأمامية"
-          />
-          <ImagePicker
-            label="صور إضافية"
-            value={coverImageUrls}
-            onChange={setCoverImageUrls}
-            folder={folder}
-            max={5}
-            hint="حتى 5 صور"
-          />
-        </section>
-
-        <section className="card p-4 space-y-4">
-          <h3 className="text-[14px] font-bold text-[var(--text)]">محافظ الدفع</h3>
-          <WalletFields
-            walletName="شام كاش"
-            walletId={shamcashWalletId}
-            qrImage={shamcashQr}
-            onWalletId={setShamcashWalletId}
-            onQrImage={setShamcashQr}
-            imageFolder={folder}
-          />
-          <WalletFields
-            walletName="بيميرا"
-            walletId={paymeraWalletId}
-            qrImage={paymeraQr}
-            onWalletId={setPaymeraWalletId}
-            onQrImage={setPaymeraQr}
-            imageFolder={folder}
-          />
-        </section>
-
-        <section className="card p-4 space-y-3">
-          <h3 className="text-[14px] font-bold text-[var(--text)]">حقول مخصصة</h3>
-          <CustomFieldsEditor fields={customFields} onChange={editable ? setCustomFields : () => {}} />
-        </section>
-
-        <section className="card p-4">
-          <TextArea
-            label="ملاحظات"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="أي معلومات إضافية عن المتجر"
-            rows={3}
-            disabled={!editable}
-          />
-        </section>
-
-        {editable && (
-          <div className="flex items-center justify-end gap-2 pb-6">
-            <Button variant="ghost" onClick={() => router.pop()} disabled={saving}>
-              إلغاء
-            </Button>
-            <Button onClick={submit} loading={saving}>
-              {storeId ? 'حفظ التعديلات' : 'إضافة المتجر'}
-            </Button>
-          </div>
-        )}
-      </div>
+      {created && <CreatedDialog store={created} onAnswer={(addProducts) => leaveTo(created.id, !addProducts)} />}
     </div>
+  );
+}
+
+/** هل يملك التاجر متجراً؟ null ما دام العدد غير معروف أو لا يلزم (بلا userId). */
+function useOwnsStore(userId?: string): boolean | null {
+  const [owns, setOwns] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    countAllStores({ createdBy: userId })
+      .then((count) => {
+        if (active) setOwns(count > 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+  return owns;
+}
+
+interface TrendsySectionProps {
+  draft: StoreDraft;
+  update: (patch: Partial<StoreDraft>) => void;
+  errors: EntityErrors;
+  warnings: EntityWarnings;
+  upload: { folder: string; onUploadingChange: (uploading: boolean) => void };
+}
+
+function TrendsySection({ draft, update, errors, warnings, upload }: TrendsySectionProps) {
+  const toggleDay = (day: (typeof weekDays)[number]) =>
+    update({
+      closedDays: draft.closedDays.includes(day)
+        ? draft.closedDays.filter((d) => d !== day)
+        : [...draft.closedDays, day],
+    });
+  return (
+    <FormSection title="بيانات ترندسي" icon={<ShoppingBag />}>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField
+          label="اسم الشخص المسؤول"
+          value={draft.contactName}
+          onChange={(e) => update({ contactName: e.target.value })}
+          error={errors.contactName}
+          hint={warnings.contactName}
+        />
+        <TextField
+          label="اسم المتجر بالإنجليزي"
+          value={draft.nameEn}
+          onChange={(e) => update({ nameEn: e.target.value })}
+          maxLength={NAME_EN_MAX}
+          dir="ltr"
+        />
+      </div>
+      <TextArea
+        label="ماذا يبيع المتجر؟"
+        value={draft.description}
+        onChange={(e) => update({ description: e.target.value })}
+        maxLength={DESCRIPTION_MAX}
+        rows={3}
+      />
+      <SingleImagePicker
+        {...upload}
+        label="شعار المتجر"
+        value={draft.logoImageUrl}
+        onChange={(logoImageUrl) => update({ logoImageUrl })}
+      />
+      <RootCategoriesField value={draft.trendsyCategoryIds} onChange={(trendsyCategoryIds) => update({ trendsyCategoryIds })} />
+      <MarketField value={draft.trendsyMarketId} onChange={(trendsyMarketId) => update({ trendsyMarketId })} />
+      <FieldBlock label="أيام العطلة">
+        <div className="flex flex-wrap gap-2">
+          {weekDays.map((day) => {
+            const closed = draft.closedDays.includes(day);
+            return (
+              <button
+                key={day}
+                type="button"
+                aria-pressed={closed}
+                onClick={() => toggleDay(day)}
+                className={cn(
+                  'rounded-full border px-3.5 py-1.5 text-[12px] font-semibold transition-colors',
+                  closed
+                    ? 'border-[var(--primary)]/45 bg-[var(--primary-surface)] text-[var(--primary-dark)] dark:text-[var(--accent-text)]'
+                    : 'border-[var(--border-light)] text-[var(--text-secondary)] hover:bg-[var(--surface-variant)]',
+                )}
+              >
+                {weekDayLabels[day]}
+              </button>
+            );
+          })}
+        </div>
+      </FieldBlock>
+    </FormSection>
+  );
+}
+
+function CreatedDialog({ store, onAnswer }: { store: Store; onAnswer: (addProducts: boolean) => void }) {
+  return (
+    <Modal
+      open
+      onClose={() => onAnswer(false)}
+      title="تم إنشاء المتجر بنجاح"
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => onAnswer(false)}>
+            لاحقاً
+          </Button>
+          <Button onClick={() => onAnswer(true)}>نعم</Button>
+        </>
+      }
+    >
+      <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+        {store.commercialRegister && 'تم إنشاء المتجر ورمز QR الخاص به. '}
+        هل ترغب في إضافة منتجات الآن؟
+      </p>
+    </Modal>
   );
 }

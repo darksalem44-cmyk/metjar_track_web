@@ -1,96 +1,266 @@
 'use client';
 
-import { Button } from '@/components/ui/controls';
-import { TextField } from '@/components/ui/fields';
-import { SingleImagePicker } from '@/components/ui/images';
-import { Wallet } from 'lucide-react';
+import { Clock, Image as ImageIcon, NotebookPen, Plus, Trash2, Wallet, X } from 'lucide-react';
+import { Button, Toggle } from '@/components/ui/controls';
+import { TextArea, TextField } from '@/components/ui/fields';
+import { ImagePicker, SingleImagePicker } from '@/components/ui/images';
+import { walletNames } from '@/lib/constants';
+import type { CustomFieldEntry } from '@/lib/custom-fields';
+import { normalizeDigits, phoneInput } from '@/lib/format';
+import type { EntityDraft, EntityErrors, EntityWarnings, WalletDraft, WalletKey } from './entityDraft';
 
-export function WalletFields({
-  walletId,
-  qrImage,
-  onWalletId,
-  onQrImage,
-  walletName,
-  imageFolder,
-}: {
-  walletId?: string;
-  qrImage?: string;
-  onWalletId: (v: string) => void;
-  onQrImage: (v?: string) => void;
-  walletName: string;
-  imageFolder: string;
-}) {
+/** صور المتجر أو الفرع غير اللافتة. */
+const MAX_EXTRA_IMAGES = 5;
+
+export function FormSection({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="card anim-enter space-y-3 p-4">
-      <div className="flex items-center gap-2 pb-1 mb-1 border-b border-[var(--border)]">
-        <span className="grid place-items-center w-7 h-7 rounded-[10px] bg-[var(--primary-surface)] text-[var(--primary-dark)] dark:text-[var(--accent-text)] border border-[var(--primary)]/18">
-          <Wallet className="w-4 h-4" />
-        </span>
-        <h4 className="text-[14px] font-bold text-[var(--text)]">{walletName}</h4>
+    <section className="card space-y-4 p-4">
+      <div className="flex items-center gap-2 text-[var(--primary)] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0">
+        {icon}
+        <h3 className="text-[14px] font-bold text-[var(--text)]">{title}</h3>
       </div>
+      {children}
+    </section>
+  );
+}
+
+interface SectionProps {
+  draft: EntityDraft;
+  update: (patch: Partial<EntityDraft>) => void;
+}
+
+export function PhoneAndAddress({
+  draft,
+  update,
+  errors,
+  warnings,
+}: SectionProps & { errors: EntityErrors; warnings: EntityWarnings }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <TextField
-        label="معرّف المحفظة"
-        value={walletId ?? ''}
-        onChange={(e) => onWalletId(e.target.value)}
-        placeholder="رقم المحفظة / المعرف"
-        hint="يُعرض للعملاء للتحويل"
+        label="رقم الهاتف"
+        type="tel"
+        value={draft.phone}
+        onChange={(e) => update({ phone: phoneInput(e.target.value) })}
+        placeholder="09xxxxxxxx"
+        dir="ltr"
+        error={errors.phone}
+        hint={warnings.phone}
       />
-      <SingleImagePicker
-        label="صورة رمز QR للمحفظة"
-        value={qrImage}
-        onChange={onQrImage}
-        folder={imageFolder}
-        hint="صورة رمز الاستجابة السريعة للمحفظة"
+      <TextField
+        label="العنوان"
+        value={draft.address}
+        onChange={(e) => update({ address: e.target.value })}
+        placeholder="وصف العنوان"
+        error={errors.address}
       />
     </div>
   );
 }
 
-export function CustomFieldsEditor({
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="relative min-w-0">
+      <TextField label={label} type="time" value={value} onChange={(e) => onChange(e.target.value)} className="pe-9" />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label={`مسح ${label}`}
+          className="absolute bottom-2 end-2 grid h-6 w-6 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-90"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function HoursSection({ draft, update }: SectionProps) {
+  return (
+    <FormSection title="ساعات العمل" icon={<Clock />}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(8.25rem,1fr))] gap-4">
+        <TimeField label="وقت الافتتاح" value={draft.openAt} onChange={(openAt) => update({ openAt })} />
+        <TimeField label="وقت الإغلاق" value={draft.closeAt} onChange={(closeAt) => update({ closeAt })} />
+      </div>
+    </FormSection>
+  );
+}
+
+interface UploadProps {
+  folder: string;
+  onUploadingChange: (uploading: boolean) => void;
+}
+
+export function ImagesSection({ draft, update, signageLabel, ...upload }: SectionProps & UploadProps & { signageLabel: string }) {
+  return (
+    <FormSection title="الصور" icon={<ImageIcon />}>
+      <SingleImagePicker
+        {...upload}
+        label={signageLabel}
+        value={draft.signageImageUrl}
+        onChange={(signageImageUrl) => update({ signageImageUrl })}
+        hint="صورة اللافتة الأمامية"
+      />
+      <ImagePicker
+        {...upload}
+        label="صور إضافية"
+        value={draft.coverImageUrls}
+        onChange={(coverImageUrls) => update({ coverImageUrls })}
+        max={MAX_EXTRA_IMAGES}
+      />
+    </FormSection>
+  );
+}
+
+function WalletFields({
+  name,
+  wallet,
+  onChange,
+  error,
+  ...upload
+}: UploadProps & { name: string; wallet: WalletDraft; onChange: (next: WalletDraft) => void; error?: string }) {
+  return (
+    <div className="space-y-4 rounded-[14px] border border-[var(--border)] bg-[var(--input)] p-3.5">
+      <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px] font-semibold text-[var(--text)]">
+        يوجد حساب {name}
+        <Toggle checked={wallet.enabled} onChange={(enabled) => onChange({ ...wallet, enabled })} />
+      </label>
+      {wallet.enabled && (
+        <>
+          <TextField
+            label={`رقم محفظة ${name}`}
+            value={wallet.id}
+            onChange={(e) => onChange({ ...wallet, id: normalizeDigits(e.target.value) })}
+            placeholder="رقم المحفظة / المعرف"
+            dir="ltr"
+            error={error}
+          />
+          <SingleImagePicker
+            {...upload}
+            kind="qr"
+            label={`رمز QR لمحفظة ${name}`}
+            value={wallet.qr}
+            onChange={(qr) => onChange({ ...wallet, qr })}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function WalletsSection({ draft, update, errors, ...upload }: SectionProps & UploadProps & { errors: EntityErrors }) {
+  return (
+    <FormSection title="المحافظ الإلكترونية" icon={<Wallet />}>
+      {(Object.keys(walletNames) as WalletKey[]).map((key) => (
+        <WalletFields
+          key={key}
+          {...upload}
+          name={walletNames[key]}
+          wallet={draft[key]}
+          onChange={(wallet) => update({ [key]: wallet })}
+          error={errors[key]}
+        />
+      ))}
+    </FormSection>
+  );
+}
+
+function CustomFieldsEditor({
   fields,
   onChange,
+  errors,
 }: {
-  fields: { label: string; value: string }[];
-  onChange: (next: { label: string; value: string }[]) => void;
+  fields: CustomFieldEntry[];
+  onChange: (next: CustomFieldEntry[]) => void;
+  errors: EntityErrors['customFields'];
 }) {
-  const update = (i: number, key: 'label' | 'value', v: string) => {
-    const next = [...fields];
-    next[i] = { ...next[i], [key]: v };
-    onChange(next);
-  };
+  const change = (index: number, patch: Partial<CustomFieldEntry>) =>
+    onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)));
   return (
     <div className="space-y-3">
-      {fields.map((f, i) => (
+      {fields.map((field, i) => (
         <div key={i} className="flex items-start gap-2">
-          <TextField
-            placeholder="العنوان"
-            value={f.label}
-            onChange={(e) => update(i, 'label', e.target.value)}
-            className="flex-1"
-          />
-          <TextField
-            placeholder="القيمة"
-            value={f.value}
-            onChange={(e) => update(i, 'value', e.target.value)}
-            className="flex-1"
-          />
-          <Button
-            variant="ghost"
-            size="sm"
+          <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+            <TextField
+              aria-label="اسم الحقل"
+              placeholder="اسم الحقل"
+              value={field.label}
+              onChange={(e) => change(i, { label: e.target.value })}
+              error={errors?.[i]}
+            />
+            <TextField
+              aria-label="القيمة"
+              placeholder="القيمة"
+              value={field.value}
+              onChange={(e) => change(i, { value: e.target.value })}
+            />
+          </div>
+          <button
+            type="button"
             onClick={() => onChange(fields.filter((_, x) => x !== i))}
-            className="mt-1 text-[var(--error)]"
+            aria-label="حذف الحقل"
+            className="action-btn mt-1 shrink-0 text-[var(--error)]"
           >
-            حذف
-          </Button>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       ))}
       <Button
+        type="button"
         variant="outline"
         size="sm"
         onClick={() => onChange([...fields, { label: '', value: '' }])}
+        icon={<Plus className="h-4 w-4" aria-hidden="true" />}
         className="w-full border-dashed hover:border-solid"
       >
-        + إضافة حقل مخصص
+        إضافة حقل جديد
+      </Button>
+    </div>
+  );
+}
+
+/** الملاحظات ثم الحقول المخصصة: آخر النموذجين. */
+export function NotesAndCustomFields({ draft, update, errors }: SectionProps & { errors: EntityErrors }) {
+  return (
+    <FormSection title="معلومات إضافية" icon={<NotebookPen />}>
+      <TextArea label="ملاحظات" value={draft.notes} onChange={(e) => update({ notes: e.target.value })} rows={3} />
+      <div className="space-y-2">
+        <p className="ps-0.5 text-[12px] font-semibold text-[var(--text-secondary)]">حقول مخصصة</p>
+        <CustomFieldsEditor
+          fields={draft.customFields}
+          onChange={(customFields) => update({ customFields })}
+          errors={errors.customFields}
+        />
+      </div>
+    </FormSection>
+  );
+}
+
+export function FormActions({
+  label,
+  saving,
+  uploading,
+  locating,
+  onCancel,
+  onSave,
+}: {
+  label: string;
+  saving: boolean;
+  /** رفع صورة لم يكتمل: الحفظ الآن يضيّعها. */
+  uploading: boolean;
+  /** «موقعي الحالي» لم يجب بعد: كذلك. */
+  locating: boolean;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-2 pb-6">
+      <Button variant="ghost" onClick={onCancel} disabled={saving}>
+        إلغاء
+      </Button>
+      <Button onClick={onSave} loading={saving || uploading || locating}>
+        {uploading ? 'جارٍ رفع الصور...' : locating ? 'جارٍ تحديد الموقع...' : label}
       </Button>
     </div>
   );
