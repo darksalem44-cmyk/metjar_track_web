@@ -24,9 +24,14 @@ export default function PermissionsDialog({
   const [canDelete, setCanDelete] = useState(account.canDelete);
   const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const needsConfirm = canDelete && !deleteConfirmed;
+  // منح الحذف وحده يُسأل عنه: من يملكه أصلاً لا يُمنح شيئاً جديداً
+  const needsConfirm = canDelete && !account.canDelete && !deleteConfirmed;
 
   const save = async () => {
+    if (canEdit === account.canEdit && canDelete === account.canDelete) {
+      onClose();
+      return;
+    }
     if (needsConfirm) {
       setDeleteConfirmed(true);
       return;
@@ -34,10 +39,11 @@ export default function PermissionsDialog({
     setSaving(true);
     try {
       await updateAccountPermissions(account.id, canEdit, canDelete);
-      toastSuccess('تم تحديث الصلاحيات');
+      if (canEdit !== account.canEdit) toastSuccess(canEdit ? 'تم منح صلاحية التعديل' : 'تم إلغاء صلاحية التعديل');
+      if (canDelete !== account.canDelete) toastSuccess(canDelete ? 'تم منح صلاحية الحذف' : 'تم إلغاء صلاحية الحذف');
       onSaved({ canEdit, canDelete });
     } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر تحديث الصلاحيات');
+      toastError(typeof e === 'string' ? e : 'تعذّر تحديث الصلاحيات');
       setSaving(false);
     }
   };
@@ -59,7 +65,10 @@ export default function PermissionsDialog({
           danger
           checked={canDelete}
           disabled={!account.isActive || saving}
-          onChange={setCanDelete}
+          onChange={(value) => {
+            setCanDelete(value);
+            setDeleteConfirmed(false);
+          }}
         />
         {!account.isActive && (
           <p className="text-[11px] text-[var(--text-muted)]">الحساب معطّل، فعّله أولاً لتعديل الصلاحيات.</p>

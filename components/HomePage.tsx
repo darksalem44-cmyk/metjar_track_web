@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from '@/components/RouterContext';
 import type { Profile } from '@/lib/types';
-import { roleLabels } from '@/lib/constants';
+import { roleLabels, walletNames } from '@/lib/constants';
 import { formatNumber } from '@/lib/format';
+import { canEdit } from '@/lib/permissions';
 import { useStoreTotals } from '@/components/profile/useStoreTotals';
 import {
   Store,
@@ -21,16 +22,19 @@ import {
 } from 'lucide-react';
 import { Avatar, Chip } from '@/components/ui/controls';
 import { Modal } from '@/components/ui/modals';
+import StorePickerDialog from '@/components/ui/StorePickerDialog';
 
 export default function HomePage({ profile }: { profile: Profile }) {
   const router = useRouter();
   const [showTutorial, setShowTutorial] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [pickingStore, setPickingStore] = useState(false);
   const isManager = profile.role === 'manager';
   const isMerchant = profile.role === 'merchant';
 
   const { data: totals, error: totalsError } = useStoreTotals(profile);
   const ownStoreId = totals?.ownStoreId;
+  const openBranches = (storeId: string) => router.push({ name: 'branches', storeId });
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -91,20 +95,20 @@ export default function HomePage({ profile }: { profile: Profile }) {
           />
           <QuickCard
             icon={<BarChart3 className="w-5 h-5" />}
-            title="أنشطة التجار"
+            title="نشاطات التجار"
             subtitle="متابعة سجل نشاطات التجار"
             onClick={() => router.push({ name: 'activities', type: 'merchants' })}
           />
           <QuickCard
             icon={<BarChart3 className="w-5 h-5" />}
-            title="أنشطة الموظفين"
+            title="نشاطات الموظفين"
             subtitle="متابعة سجل نشاطات الموظفين"
             onClick={() => router.push({ name: 'activities', type: 'employees' })}
           />
           <QuickCard
             icon={<Store className="w-5 h-5" />}
-            title="لوحة المتاجر المباشرة"
-            subtitle="عرض قائمة المتاجر والبحث"
+            title="قائمة المتاجر"
+            subtitle="عرض المتاجر والبحث فيها"
             onClick={() => router.push({ name: 'stores-list' })}
           />
         </div>
@@ -112,7 +116,7 @@ export default function HomePage({ profile }: { profile: Profile }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <QuickCard
             icon={<Store className="w-5 h-5" />}
-            title={profile.role === 'merchant' ? 'متاجري' : 'استعراض المتاجر'}
+            title={profile.role === 'merchant' ? 'متجري' : 'استعراض المتاجر'}
             subtitle="عرض وإدارة المتاجر"
             onClick={() => router.push({ name: 'stores-list' })}
           />
@@ -126,12 +130,12 @@ export default function HomePage({ profile }: { profile: Profile }) {
               onClick={() => router.push({ name: 'store-form' })}
             />
           )}
-          {ownStoreId && (
+          {ownStoreId && canEdit(profile) && (
             <QuickCard
               icon={<Building2 className="w-5 h-5" />}
               title="إضافة فرع"
               subtitle="إضافة فرع لمتجرك"
-              onClick={() => router.push({ name: 'branches', storeId: ownStoreId })}
+              onClick={() => (totals.stores > 1 ? setPickingStore(true) : openBranches(ownStoreId))}
             />
           )}
         </div>
@@ -163,6 +167,15 @@ export default function HomePage({ profile }: { profile: Profile }) {
           </span>
         </button>
       </div>
+
+      {pickingStore && (
+        <StorePickerDialog
+          note="اختر المتجر الذي تريد إضافة الفرع إليه"
+          createdBy={profile.id}
+          onPick={(store) => store && openBranches(store.id)}
+          onClose={() => setPickingStore(false)}
+        />
+      )}
 
       {showTutorial && (
         <Modal open onClose={() => setShowTutorial(false)} title="شرح الاستخدام">
@@ -245,15 +258,15 @@ const tutorialSteps = [
   },
   {
     title: 'تعبئة بيانات المتجر',
-    body: 'يمكنك إضافة الفئة (نشاط المتجر)، السجل التجاري، ساعات العمل، لافتة المتجر، صور إضافية، محافظ الدفع (شام كاش/بيميرا)، وأي بيانات مخصصة.',
+    body: `يمكنك إضافة الفئة (نشاط المتجر)، السجل التجاري، ساعات العمل، لافتة المتجر، صور إضافية، المحافظ الإلكترونية (${walletNames.shamcash} و${walletNames.paymera})، وأي بيانات مخصصة.`,
   },
   {
     title: 'إضافة فروع',
-    body: 'افتح المتجر ثم انتقل إلى تبويب «الفروع» وأضف فرعاً جديداً باسم ورمز وموقع، أو عدّل الفروع الموجودة.',
+    body: 'افتح المتجر وانزل إلى قسم «الفروع»، ثم اضغط «إضافة فرع» واكتب اسمه ورمزه وموقعه. ولتعديل فرع موجود افتحه واضغط «تعديل».',
   },
   {
     title: 'إضافة منتجات',
-    body: 'افتح المتجر أو الفرع ثم انتقل إلى تبويب «المنتجات» لإضافة منتجات جديدة مع الصور والسعر والعملة.',
+    body: 'افتح المتجر أو الفرع وانزل إلى قسم «المنتجات»، ثم اضغط «إضافة منتج» وأدخل الصور والاسم والسعر والتصنيف.',
   },
   {
     title: 'مشاركة رمز QR',

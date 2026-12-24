@@ -43,7 +43,7 @@ export default function ResetPasswordScreen() {
     case null:
       return (
         <main className="min-h-screen flex items-center justify-center">
-          <CenteredSpinner label="جاري التحقق من الرابط..." />
+          <CenteredSpinner label="جارٍ التحقق من الرابط..." />
         </main>
       );
     case 'offline':

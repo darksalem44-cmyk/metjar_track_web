@@ -18,54 +18,6 @@ export async function getProfile(id: string): Promise<Profile | null> {
   return data ? mapProfile(data) : null;
 }
 
-export async function getProfileByEmail(email: string): Promise<Profile | null> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select(PROFILE_SELECT)
-    .eq('email', email)
-    .maybeSingle();
-  if (error) throw translateError(error);
-  return data ? mapProfile(data) : null;
-}
-
-/**
- * عند إنشاء حساب جديد يقوم مشغّل الخادم (trigger) عادة بإنشاء صف
- * profile بعد تأكيد البريد. لضمان قدرة التاجر على تسجيل الدخول فوراً
- * (كما يفعل تطبيق الموبايل)، ننشئ الصف هنا إن لم يكن موجوداً.
- */
-export async function ensureProfileRow(
-  userId: string,
-  opts: {
-    fullName?: string;
-    email?: string;
-    role?: UserRole;
-    canEdit?: boolean;
-    canDelete?: boolean;
-  } = {},
-): Promise<void> {
-  try {
-    const { data: existing } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('id', userId)
-      .maybeSingle();
-    if (existing) return;
-    const { error } = await supabase.from('profiles').insert({
-      id: userId,
-      full_name: opts.fullName ?? '',
-      email: opts.email ?? '',
-      role: opts.role ?? 'merchant',
-      can_edit: opts.canEdit ?? true,
-      can_delete: opts.canDelete ?? false,
-      is_active: true,
-    });
-    if (error) throw error;
-  } catch {
-    // في حال منع RLS الإدراج فنكتفي برسالة تفعيل البريد من صفحة التسجيل
-    // ويكون المشغّل هو المسؤول عن إنشاء الصف لاحقاً.
-  }
-}
-
 function mapProfile(row: Row): Profile {
   return {
     id: row.id,
@@ -88,13 +40,16 @@ export async function updateProfileName(id: string, fullName: string): Promise<v
   if (error) throw translateError(error);
   // RLS قد يمنع التحديث صامتاً (صفر صفوف) — نجاح زائف يضلل المستخدم
   if (!data || data.length === 0) {
-    throw 'تعذر تحديث الاسم — تأكد من تسجيل الدخول';
+    throw 'تعذّر تحديث الاسم — تأكد من تسجيل الدخول';
   }
   // اسم المستخدم يظهر في قوائم الحسابات والنشاطات المخزنة — يُبطل الكاش
   cacheBump('accounts');
   cacheBump('activities');
 }
 
+export const WRONG_CURRENT_PASSWORD = 'كلمة المرور الحالية غير صحيحة';
+
+/** يغيّر كلمة مرور صاحب الجلسة بعد التحقق من الحالية؛ الخطأ فيها يُرمى WRONG_CURRENT_PASSWORD. */
 export async function changePasswordForm(currentPassword: string, newPassword: string): Promise<void> {
   const {
     data: { user },
@@ -105,7 +60,9 @@ export async function changePasswordForm(currentPassword: string, newPassword: s
     password: currentPassword,
   });
   if (signInError) {
-    throw translateError(signInError);
+    throw signInError.message.includes('Invalid login credentials')
+      ? WRONG_CURRENT_PASSWORD
+      : translateError(signInError);
   }
   const { error: updateError } = await supabase.auth.updateUser({
     password: newPassword,
@@ -125,6 +82,7 @@ let profileChannelSeq = 0;
 export interface ProfileRow {
   id: string;
   full_name?: string | null;
+  role?: UserRole | null;
   can_edit?: boolean | null;
   can_delete?: boolean | null;
   is_active?: boolean | null;

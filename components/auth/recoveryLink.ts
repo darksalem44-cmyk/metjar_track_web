@@ -47,7 +47,7 @@ export interface NewPasswordErrors {
 export function newPasswordErrors(password: string, confirmation: string): NewPasswordErrors {
   const errors: NewPasswordErrors = {};
   if (!password) errors.password = 'أدخل كلمة المرور الجديدة';
-  else if (password.length < 8) errors.password = 'يجب أن تكون 8 أحرف على الأقل';
+  else if (password.length < 8) errors.password = 'كلمة المرور يجب أن تكون 8 محارف على الأقل';
   if (!confirmation) errors.confirmation = 'أكّد كلمة المرور';
   else if (confirmation !== password) errors.confirmation = 'كلمتا المرور غير متطابقتين';
   return errors;

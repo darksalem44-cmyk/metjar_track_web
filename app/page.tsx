@@ -4,19 +4,26 @@ import { useState, useEffect, useRef } from 'react';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase, signOut } from '@/lib/supabase';
 import { getProfile, subscribeProfile } from '@/lib/data/profiles';
-import { toastError } from '@/lib/toast';
 import type { Profile } from '@/lib/types';
+import AccountBlockedScreen from '@/components/auth/AccountBlockedScreen';
 import AuthPage from '@/components/auth/AuthPage';
+import { recoveryRedirect } from '@/components/auth/recoveryLink';
 import AppShell from '@/components/AppShell';
 import { Button, CenteredSpinner, EmptyState } from '@/components/ui/controls';
 import { WifiOff } from 'lucide-react';
 
 export default function Home() {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [state, setState] = useState<'loading' | 'auth' | 'app' | 'error'>('loading');
-  const reloadRef = useRef<() => void>(() => {});
+  const [state, setState] = useState<'loading' | 'auth' | 'blocked' | 'app' | 'error'>('loading');
+  const reloadRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
+    const recovery = recoveryRedirect(window.location.href);
+    if (recovery) {
+      window.location.replace(recovery);
+      return;
+    }
+
     let unsub: (() => void) | undefined;
     let disposed = false;
     /** المستخدم المعروض تطبيقه الآن. */
@@ -30,7 +37,15 @@ export default function Home() {
       unsub = undefined;
       openUserId = null;
       setProfile(null);
-      setState('auth');
+      // خروج الحساب المعطّل يصل إلى هنا أيضاً، وشاشته تبقى حتى يغلقها صاحبها
+      setState((shown) => (shown === 'blocked' ? shown : 'auth'));
+    };
+
+    /** حساب عطّله المدير: تنتهي جلسته وتُعرض شاشة تشرح السبب. */
+    const block = () => {
+      close();
+      setState('blocked');
+      return signOut();
     };
 
     // تُستدعى أيضاً كلما عاد المستخدم إلى التبويب، فلا يجوز أن يُخرجه منها فشل الشبكة:
@@ -61,7 +76,11 @@ export default function Home() {
         return;
       }
       if (stale()) return;
-      if (!p || !p.isActive) {
+      if (p && !p.isActive) {
+        await block();
+        return;
+      }
+      if (!p) {
         await signOut();
         close();
         return;
@@ -73,13 +92,21 @@ export default function Home() {
 
       openUserId = p.id;
       unsub?.();
-      unsub = subscribeProfile(p.id, async (updated) => {
-        setProfile((prev) => (prev ? { ...prev, fullName: updated.full_name ?? prev.fullName, canEdit: !!updated.can_edit, canDelete: !!updated.can_delete, isActive: updated.is_active !== false } : prev));
+      unsub = subscribeProfile(p.id, (updated) => {
         if (updated.is_active === false) {
-          toastError('تم تعطيل حسابك من قبل الإدارة');
-          await signOut();
-          window.location.href = '/';
+          void block();
+          return;
         }
+        setProfile(
+          (prev) =>
+            prev && {
+              ...prev,
+              fullName: updated.full_name ?? prev.fullName,
+              role: updated.role ?? prev.role,
+              canEdit: !!updated.can_edit,
+              canDelete: !!updated.can_delete,
+            },
+        );
       });
     };
 
@@ -103,7 +130,7 @@ export default function Home() {
   if (state === 'loading') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--surface-main)]">
-        <CenteredSpinner label="جاري التحميل..." />
+        <CenteredSpinner label="جارٍ التحميل..." />
       </div>
     );
   }
@@ -119,7 +146,7 @@ export default function Home() {
             <Button
               onClick={() => {
                 setState('loading');
-                reloadRef.current();
+                void reloadRef.current();
               }}
             >
               إعادة المحاولة
@@ -131,7 +158,11 @@ export default function Home() {
   }
 
   if (state === 'auth') {
-    return <AuthPage />;
+    return <AuthPage onSignedIn={() => reloadRef.current()} />;
+  }
+
+  if (state === 'blocked') {
+    return <AccountBlockedScreen />;
   }
 
   if (!profile) return null;

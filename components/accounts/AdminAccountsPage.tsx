@@ -12,7 +12,7 @@ import FilterPills from './FilterPills';
 import PasswordResetDialog from './PasswordResetDialog';
 import PromoteDialog from './PromoteDialog';
 import { filterAccounts, inScope, scopeOptions, statusOptions, type AccountScope } from './accountFilters';
-import { AccountIdentity, LoadError, RoleChip, StatusChip } from './AccountParts';
+import { AccountIdentity, LoadError, NoMatches, RoleChip, StatusChip } from './AccountParts';
 import { useLoad } from './useLoad';
 
 const statusFilters = statusOptions.map((o) => (o.value === 'all' ? { ...o, label: 'كل الحالات' } : o));
@@ -28,7 +28,7 @@ export default function AdminAccountsPage() {
   const { data, loading, error, reload } = useLoad<ActorWithProfile[]>(
     'accounts',
     (apply) => cachedLoad(cacheKey('accounts', 'everyone'), () => fetchAllAccounts(), apply),
-    'تعذر تحميل الحسابات',
+    'تعذّر تحميل الحسابات',
   );
   const accounts = useMemo(() => data ?? [], [data]);
   const filtered = useMemo(
@@ -44,6 +44,11 @@ export default function AdminAccountsPage() {
     reload();
   };
   const narrowed = search.trim() !== '' || scope !== 'all' || status !== 'all';
+  const clearFilters = () => {
+    setSearch('');
+    setScope('all');
+    setStatus('all');
+  };
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -69,13 +74,17 @@ export default function AdminAccountsPage() {
       {error ? (
         <LoadError message={error} onRetry={reload} />
       ) : loading && !data ? (
-        <CenteredSpinner label="جاري تحميل الحسابات..." />
+        <CenteredSpinner label="جارٍ تحميل الحسابات..." />
       ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={<UserRound className="w-6 h-6" />}
-          title={narrowed ? 'لا نتائج مطابقة' : 'لا يوجد حسابات بعد'}
-          subtitle={narrowed ? 'جرّب تعديل كلمة البحث أو الفلتر' : 'لم يتم إنشاء أي حسابات حتى الآن'}
-        />
+        narrowed ? (
+          <NoMatches onClear={clearFilters} />
+        ) : (
+          <EmptyState
+            icon={<UserRound className="w-6 h-6" />}
+            title="لا توجد حسابات بعد"
+            subtitle="لم يتم إنشاء أي حسابات حتى الآن"
+          />
+        )
       ) : (
         <div className="space-y-2.5">
           {filtered.map((acc) => (
@@ -100,7 +109,7 @@ export default function AdminAccountsPage() {
                     </Button>
                     {acc.role === 'employee' && (
                       <Button variant="outline" size="sm" onClick={() => setAction({ type: 'promote', account: acc })} icon={<ShieldCheck className="w-3.5 h-3.5" />}>
-                        ترقية لمدير
+                        ترقية إلى مدير
                       </Button>
                     )}
                   </div>

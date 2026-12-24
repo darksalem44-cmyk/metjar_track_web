@@ -1,4 +1,4 @@
-import { AlertCircle, Store as StoreIcon } from 'lucide-react';
+import { AlertCircle, FunnelX, SearchX, Store as StoreIcon } from 'lucide-react';
 import { Avatar, Button, Chip, EmptyState } from '@/components/ui/controls';
 import type { ActorWithProfile, UserRole } from '@/lib/types';
 import { accountRoleLabels } from './accountFilters';
@@ -55,6 +55,22 @@ export function AccountDialogHeader({ account }: { account: ActorWithProfile }) 
         <StatusChip active={account.isActive} />
       </AccountIdentity>
     </div>
+  );
+}
+
+/** لا حساب يطابق البحث والفلتر. */
+export function NoMatches({ onClear }: { onClear: () => void }) {
+  return (
+    <EmptyState
+      icon={<SearchX className="w-6 h-6" />}
+      title="لا نتائج مطابقة"
+      subtitle="جرّب تعديل كلمة البحث أو الفلتر"
+      action={
+        <Button variant="outline" size="sm" onClick={onClear} icon={<FunnelX className="w-3.5 h-3.5" />}>
+          مسح البحث والفلتر
+        </Button>
+      }
+    />
   );
 }
 

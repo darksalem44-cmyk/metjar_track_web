@@ -2,10 +2,23 @@ import { createClient } from '@supabase/supabase-js';
 import { AppConstants } from './constants';
 import { prepareImage, type ImageKind } from './image-prepare';
 
+/**
+ * حين يفشل تجديد الجلسة (الجهاز كان بلا شبكة) ترسل المكتبة الطلبات بالمفتاح العام بدل رمز المستخدم،
+ * فتجيب قواعد الوصول بلا صفوف وبلا خطأ، ويبدو كل شيء محذوفاً. لا قراءة ولا كتابة في التطبيق قبل تسجيل
+ * الدخول، فكل طلب كهذا يفشل هنا كما يفشل انقطاع الشبكة، والمحاولة التالية تجدّد الجلسة.
+ */
+async function signedInFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const isPublicKey = new Headers(init?.headers).get('Authorization') === `Bearer ${AppConstants.supabaseAnonKey}`;
+  const url = input instanceof Request ? input.url : String(input);
+  if (isPublicKey && /\/(rest|storage)\/v1\//.test(url)) throw new TypeError('Failed to fetch');
+  return fetch(input, init);
+}
+
 export const supabase = createClient(
   AppConstants.supabaseUrl,
   AppConstants.supabaseAnonKey,
   {
+    global: { fetch: signedInFetch },
     auth: {
       persistSession: true,
       autoRefreshToken: true,

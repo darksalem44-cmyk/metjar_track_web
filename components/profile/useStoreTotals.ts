@@ -8,6 +8,6 @@ export function useStoreTotals(profile: Profile): Loaded<StoreTotals> {
   return useLoad<StoreTotals>(
     `${profile.id}|${profile.role}`,
     (apply) => loadStoreTotals(profile).then(apply),
-    'تعذر تحميل الأعداد',
+    'تعذّر تحميل الأعداد',
   );
 }

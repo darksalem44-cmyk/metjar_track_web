@@ -3,19 +3,21 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
-import { signOut } from '@/lib/supabase';
-import { updateProfileName, changePasswordForm } from '@/lib/data/profiles';
+import { managerItems } from '@/components/navItems';
+import LogoutDialog from '@/components/auth/LogoutDialog';
+import { updateProfileName } from '@/lib/data/profiles';
 import { roleLabels } from '@/lib/constants';
-import { nameValidator } from '@/lib/utils';
+import { ACCOUNT_NAME_MAX, nameValidator } from '@/lib/utils';
 import { toastError, toastSuccess } from '@/lib/toast';
-import { Avatar, Button, Chip, PageHeader, StatCard, Toggle } from '@/components/ui/controls';
-import { Modal, ConfirmDialog } from '@/components/ui/modals';
+import { Avatar, Button, PageHeader, StatCard, Toggle } from '@/components/ui/controls';
+import { Modal } from '@/components/ui/modals';
 import { TextField } from '@/components/ui/fields';
 import { useTheme } from '@/components/ThemeProvider';
 import { useInstall, isStandalone } from '@/components/pwa/useInstall';
 import NotificationPrefsCard from '@/components/notifications/NotificationPrefsCard';
+import ChangePasswordCard from './ChangePasswordCard';
 import { useStoreTotals } from './useStoreTotals';
-import { LogOut, Pencil, Shield, ShieldCheck, FileText, Store, Package, User as UserIcon, Download, Smartphone, HardDriveDownload } from 'lucide-react';
+import { LogOut, Pencil, ShieldCheck, FileText, Store, Package, User as UserIcon, Download, Smartphone } from 'lucide-react';
 
 function subscribeDisplayMode(onChange: () => void): () => void {
   const mq = window.matchMedia('(display-mode: standalone)');
@@ -33,11 +35,6 @@ export default function ProfilePage() {
   const [displayName, setDisplayName] = useState(profile.fullName);
   const [nameError, setNameError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
-  const [oldPassword, setOldPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [savingPw, setSavingPw] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const { canInstall, install } = useInstall();
   const standalone = useSyncExternalStore(subscribeDisplayMode, isStandalone, () => false);
@@ -75,39 +72,15 @@ export default function ProfilePage() {
       setEditName(false);
       toastSuccess('تم تحديث الاسم');
     } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر تحديث الاسم');
+      toastError(typeof e === 'string' ? e : 'تعذّر تحديث الاسم');
     } finally {
       setSavingName(false);
     }
   };
 
-  const submitPassword = async () => {
-    setPwError(null);
-    if (newPassword.length < 8) {
-      setPwError('كلمة المرور الجديدة يجب أن تكون 8 محارف على الأقل');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwError('كلمتا المرور غير متطابقتين');
-      return;
-    }
-    setSavingPw(true);
-    try {
-      await changePasswordForm(oldPassword, newPassword);
-      toastSuccess('تم تغيير كلمة المرور');
-      setOldPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    } catch (e) {
-      setPwError(typeof e === 'string' ? e : 'تعذر تغيير كلمة المرور');
-    } finally {
-      setSavingPw(false);
-    }
-  };
-
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="الملف الشخصي" />
+      <PageHeader title="حسابي" />
 
       <div className="flex items-center gap-4 card p-5 mb-5">
         <Avatar name={displayName} size={64} />
@@ -128,25 +101,13 @@ export default function ProfilePage() {
           <p className="text-[12px] text-[var(--text-secondary)] flex items-center gap-1">
             <UserIcon className="w-3.5 h-3.5" /> {roleLabels[profile.role]}
           </p>
-          <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-            {(profile.canEdit || profile.canDelete) && (
-              <Chip tone="purple" icon={<Shield className="w-3 h-3" />} label="صلاحيات ضمن المتجر" />
-            )}
-            {profile.isActive === false && <Chip tone="neutral" label="الحساب معطّل" />}
-          </div>
         </div>
       </div>
 
-      {profile.isActive === false && (
-        <div className="rounded-2xl border border-[var(--warning)] bg-[var(--warning-surface)] text-[var(--warning)] p-3.5 text-[12px] font-semibold mb-5">
-          تم تعطيل حسابك من قبل الإدارة. لن تتمكن من إجراء أي تعديلات.
-        </div>
-      )}
-
       <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">إحصائيات عامة</h3>
       <div className="grid grid-cols-2 gap-3 mb-6">
-        <StatCard label="المتاجر الكلي" value={totalValue(totals.data?.stores)} icon={<Store className="w-4 h-4" />} tint="accent" />
-        <StatCard label="المنتجات الكلي" value={totalValue(totals.data?.products)} icon={<Package className="w-4 h-4" />} tint="purple" />
+        <StatCard label="إجمالي المتاجر" value={totalValue(totals.data?.stores)} icon={<Store className="w-4 h-4" />} tint="accent" />
+        <StatCard label="إجمالي المنتجات" value={totalValue(totals.data?.products)} icon={<Package className="w-4 h-4" />} tint="purple" />
       </div>
 
       <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">المظهر</h3>
@@ -155,7 +116,7 @@ export default function ProfilePage() {
           <p className="text-[13px] font-semibold text-[var(--text)]">الوضع الليلي</p>
           <p className="text-[11px] text-[var(--text-secondary)]">تفعيل الألوان الداكنة</p>
         </div>
-        <Toggle checked={theme.theme === 'dark'} onChange={() => theme.toggle()} />
+        <Toggle label="الوضع الليلي" checked={theme.theme === 'dark'} onChange={() => theme.toggle()} />
       </div>
 
       <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">السياسات</h3>
@@ -219,36 +180,23 @@ export default function ProfilePage() {
           </div>
 
           <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">لوحة الإدارة</h3>
-          <div className="grid grid-cols-1 gap-2.5 mb-6">
-            <button onClick={() => router.push({ name: 'employees' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
-              <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><UserIcon className="w-4 h-4" /></span>
-              <span className="text-[13px] font-bold text-[var(--text)]">إدارة الموظفين</span>
-            </button>
-            <button onClick={() => router.push({ name: 'merchants' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
-              <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><UserIcon className="w-4 h-4" /></span>
-              <span className="text-[13px] font-bold text-[var(--text)]">إدارة التجار</span>
-            </button>
-            <button onClick={() => router.push({ name: 'accounts' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
-              <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><Shield className="w-4 h-4" /></span>
-              <span className="text-[13px] font-bold text-[var(--text)]">إدارة الحسابات (إعادة تعيين كلمات المرور)</span>
-            </button>
-            <button onClick={() => router.push({ name: 'backup' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
-              <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><HardDriveDownload className="w-4 h-4" /></span>
-              <span className="text-[13px] font-bold text-[var(--text)]">النسخ الاحتياطي (تصدير البيانات)</span>
-            </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-6">
+            {managerItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => router.push(item.view)}
+                className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors"
+              >
+                <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center">{item.icon}</span>
+                <span className="text-[13px] font-bold text-[var(--text)]">{item.label}</span>
+              </button>
+            ))}
           </div>
         </>
       )}
 
-      <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">تغيير كلمة المرور</h3>
-      <div className="card p-4 space-y-3 mb-6">
-        <TextField label="كلمة المرور الحالية" type="password" autoComplete="current-password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} placeholder="••••••••" />
-        <TextField label="كلمة المرور الجديدة" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="8 محارف على الأقل" />
-        <TextField label="تأكيد كلمة المرور" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" error={pwError} />
-        <div className="flex justify-end">
-          <Button onClick={submitPassword} loading={savingPw}>تغيير كلمة المرور</Button>
-        </div>
-      </div>
+      <ChangePasswordCard />
 
       <Button variant="danger" className="w-full mb-6" onClick={() => setConfirmLogout(true)} icon={<LogOut className="w-4 h-4" />}>
         تسجيل الخروج
@@ -258,6 +206,7 @@ export default function ProfilePage() {
         <div className="space-y-4">
           <TextField
             label="الاسم الكامل"
+            maxLength={ACCOUNT_NAME_MAX}
             value={name}
             onChange={(e) => {
               setName(e.target.value);
@@ -273,19 +222,7 @@ export default function ProfilePage() {
         </div>
       </Modal>
 
-      <ConfirmDialog
-        open={confirmLogout}
-        title="تسجيل الخروج"
-        confirmText="خروج"
-        tone="danger"
-        onClose={() => setConfirmLogout(false)}
-        onConfirm={async () => {
-          await signOut();
-          window.location.href = '/';
-        }}
-      >
-        <p className="text-[13px] text-[var(--text-secondary)]">هل أنت متأكد من تسجيل الخروج؟</p>
-      </ConfirmDialog>
+      <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
     </div>
   );
 }

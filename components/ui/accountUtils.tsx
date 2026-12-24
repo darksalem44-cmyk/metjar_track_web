@@ -35,7 +35,7 @@ export function CopyButton({
       if (resetTimer.current) clearTimeout(resetTimer.current);
       resetTimer.current = setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast('تعذر النسخ', 'error');
+      toast('تعذّر النسخ', 'error');
     }
   };
   return (
@@ -155,9 +155,4 @@ export function PermissionRow({
       />
     </label>
   );
-}
-
-export function FieldError({ message }: { message?: string }) {
-  if (!message) return null;
-  return <p className="text-[12px] font-semibold text-[var(--error)]">{message}</p>;
 }

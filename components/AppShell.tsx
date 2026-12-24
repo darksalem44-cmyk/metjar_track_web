@@ -3,29 +3,12 @@
 import { useState } from 'react';
 import { RouterProvider, useRouter, type View } from '@/components/RouterContext';
 import { ProfileProvider, useProfile } from '@/components/ProfileContext';
-import { signOut } from '@/lib/supabase';
+import LogoutDialog from '@/components/auth/LogoutDialog';
+import { navItems } from '@/components/navItems';
 import type { Profile } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/ThemeProvider';
-import {
-  LayoutDashboard,
-  Store as StoreIcon,
-  ShoppingBag,
-  Users,
-  KeyRound,
-  BarChart3,
-  TrendingUp,
-  Shield,
-  User as UserIcon,
-  LogOut,
-  Menu,
-  Moon,
-  Sun,
-  X,
-  Bell,
-  HardDriveDownload,
-  ClipboardList,
-} from 'lucide-react';
+import { Shield, User as UserIcon, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
 import { AlertsBell, AlertsProvider, useAlerts } from '@/components/notifications/AlertsProvider';
 import { canAccessView } from '@/lib/permissions';
 import dynamic from 'next/dynamic';
@@ -34,7 +17,7 @@ function ScreenFallback() {
   return (
     <div className="anim-fade flex flex-col items-center justify-center gap-3 py-20">
       <span className="w-6 h-6 rounded-full border-2 border-[var(--border-light)] border-t-[var(--primary)] animate-spin" />
-      <span className="text-[12px] text-[var(--text-secondary)]">جاري تحميل الشاشة...</span>
+      <span className="text-[12px] text-[var(--text-secondary)]">جارٍ تحميل الشاشة...</span>
     </div>
   );
 }
@@ -60,6 +43,8 @@ const UserReport = dynamic(() => import('@/components/activities/UserReport'), {
 const ProfilePage = dynamic(() => import('@/components/profile/ProfilePage'), { ssr: false, loading: () => <ScreenFallback /> });
 const BackupPage = dynamic(() => import('@/components/backup/BackupPage'), { ssr: false, loading: () => <ScreenFallback /> });
 const StoreProductStatsPage = dynamic(() => import('@/components/stores/StoreProductStatsPage'), { ssr: false, loading: () => <ScreenFallback /> });
+const CategoryMappingPage = dynamic(() => import('@/components/trendsy/CategoryMappingPage'), { ssr: false, loading: () => <ScreenFallback /> });
+const TrendsyExportPage = dynamic(() => import('@/components/trendsy/TrendsyExportPage'), { ssr: false, loading: () => <ScreenFallback /> });
 
 export default function AppShell({ profile }: { profile: Profile }) {
   return (
@@ -77,6 +62,7 @@ function ShellInner() {
   const profile = useProfile();
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const view = router.stack[router.stack.length - 1];
 
@@ -85,11 +71,7 @@ function ShellInner() {
     router.reset(v);
   };
 
-  const logout = async () => {
-    if (!window.confirm('هل أنت متأكد من تسجيل الخروج؟')) return;
-    await signOut();
-    window.location.href = '/';
-  };
+  const logout = () => setConfirmLogout(true);
 
   return (
     <div className="min-h-screen">
@@ -110,8 +92,10 @@ function ShellInner() {
             <ViewRenderer profile={profile} view={view} />
           </div>
         </main>
-        <MobileTabBar view={view} go={go} />
+        <MobileTabBar profile={profile} view={view} go={go} />
       </div>
+
+      <LogoutDialog open={confirmLogout} onClose={() => setConfirmLogout(false)} />
     </div>
   );
 }
@@ -120,6 +104,7 @@ function viewIndex(v: View): string {
   switch (v.name) {
     case 'store-details':
     case 'store-qr':
+    case 'category-map':
       return v.storeId;
     case 'store-form':
       return v.storeId ?? '';
@@ -129,9 +114,10 @@ function viewIndex(v: View): string {
     case 'branch-details':
       return v.storeId + (v.branchId ?? '');
     case 'products':
-      return v.scope.type + (v.scope.type === 'all' ? '' : v.scope.type === 'store' ? v.scope.storeId : v.scope.storeId + v.scope.branchId) + (v.unpriced ? ':np' : '');
+      // بلا status: تغيير فلتر «الحالة» يُبقي البحث وفلتر المتجر كما هما
+      return v.scope.type + (v.scope.type === 'all' ? '' : v.scope.type === 'store' ? v.scope.storeId : v.scope.storeId + v.scope.branchId);
     case 'product-form':
-      return v.storeId + (v.productId ?? '');
+      return v.storeId + (v.productId ?? '') + (v.branchId ?? '');
     case 'product-details':
       return v.productId;
     case 'user-report':
@@ -139,34 +125,6 @@ function viewIndex(v: View): string {
     default:
       return '';
   }
-}
-
-interface NavItem {
-  key: string;
-  label: string;
-  icon: React.ReactNode;
-  view: View;
-}
-
-function navItems(profile: Profile): NavItem[] {
-  const items: NavItem[] = [
-    { key: 'home', label: 'الرئيسية', icon: <LayoutDashboard className="w-4.5 h-4.5" />, view: { name: 'home' } },
-    { key: 'stores', label: profile.role === 'merchant' ? 'متاجري' : 'المتاجر', icon: <StoreIcon className="w-4.5 h-4.5" />, view: { name: 'stores-list' } },
-    { key: 'products', label: 'المنتجات', icon: <ShoppingBag className="w-4.5 h-4.5" />, view: { name: 'products', scope: { type: 'all' } } },
-  ];
-  if (profile.role === 'manager') {
-    items.push(
-      { key: 'merchants', label: 'التجار', icon: <StoreIcon className="w-4.5 h-4.5" />, view: { name: 'merchants' } },
-      { key: 'store-product-stats', label: 'إحصائية المنتجات', icon: <ClipboardList className="w-4.5 h-4.5" />, view: { name: 'store-product-stats' } },
-      { key: 'employees', label: 'الموظفون', icon: <Users className="w-4.5 h-4.5" />, view: { name: 'employees' } },
-      { key: 'accounts', label: 'إدارة الحسابات', icon: <KeyRound className="w-4.5 h-4.5" />, view: { name: 'accounts' } },
-      { key: 'backup', label: 'النسخ الاحتياطي', icon: <HardDriveDownload className="w-4.5 h-4.5" />, view: { name: 'backup' } },
-      { key: 'activities', label: 'النشاطات', icon: <BarChart3 className="w-4.5 h-4.5" />, view: { name: 'activities', type: 'merchants' } },
-      { key: 'activity-trends', label: 'اتجاهات النشاط', icon: <TrendingUp className="w-4.5 h-4.5" />, view: { name: 'activity-trends' } },
-      { key: 'alerts', label: 'التنبيهات', icon: <Bell className="w-4.5 h-4.5" />, view: { name: 'alerts' } },
-    );
-  }
-  return items;
 }
 
 function activeKey(view: View): string | null {
@@ -177,6 +135,7 @@ function activeKey(view: View): string | null {
     case 'store-details':
     case 'store-form':
     case 'store-qr':
+    case 'category-map':
       return 'stores';
     case 'branches':
     case 'branch-form':
@@ -202,6 +161,8 @@ function activeKey(view: View): string | null {
       return 'backup';
     case 'store-product-stats':
       return 'store-product-stats';
+    case 'trendsy-export':
+      return 'trendsy-export';
     case 'user-report':
     case 'profile':
       return null;
@@ -279,7 +240,7 @@ function SidebarContent({
             </span>
             <span className="flex-1 text-start">{item.label}</span>
             {item.key === 'alerts' && unread > 0 && (
-              <span className="min-w-[19px] h-[19px] px-1 rounded-full bg-[var(--error)] text-white text-[10px] font-bold grid place-items-center shadow-[var(--shadow-xs)] tnum">
+              <span className="min-w-[19px] h-[19px] px-1 rounded-full bg-[var(--error)] text-[var(--on-error)] text-[10px] font-bold grid place-items-center shadow-[var(--shadow-xs)] tnum">
                 {unread > 99 ? '99+' : unread}
               </span>
             )}
@@ -337,24 +298,21 @@ function MobileHeader({ onMenu }: { onMenu: () => void }) {
         <p className="text-[14px] font-bold tracking-[-0.01em] text-[var(--text)] truncate">متجر تراك</p>
       </div>
       <AlertsBell />
-      <button onClick={() => router.reset({ name: 'profile' })} aria-label="الحساب الشخصي" className="grid place-items-center w-9 h-9 rounded-[12px] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-95 transition-[background-color,color,border-color,transform]">
+      <button onClick={() => router.reset({ name: 'profile' })} aria-label="حسابي" className="grid place-items-center w-9 h-9 rounded-[12px] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-95 transition-[background-color,color,border-color,transform]">
         <UserIcon className="w-4.5 h-4.5" />
       </button>
     </header>
   );
 }
 
-const MOBILE_TABS: NavItem[] = [
-  { key: 'home', label: 'الرئيسية', icon: <LayoutDashboard className="w-5 h-5" />, view: { name: 'home' } },
-  { key: 'stores', label: 'المتاجر', icon: <StoreIcon className="w-5 h-5" />, view: { name: 'stores-list' } },
-  { key: 'products', label: 'المنتجات', icon: <ShoppingBag className="w-5 h-5" />, view: { name: 'products', scope: { type: 'all' } } },
-];
+/** شاشات الشريط السفلي: أول ثلاثة عناصر في القائمة، لكل الأدوار. */
+const MOBILE_TAB_COUNT = 3;
 
-function MobileTabBar({ view, go }: { view: View; go: (v: View) => void }) {
+function MobileTabBar({ profile, view, go }: { profile: Profile; view: View; go: (v: View) => void }) {
   const active = activeKey(view);
   return (
     <nav className="glass lg:hidden fixed bottom-0 inset-x-0 z-50 flex items-stretch gap-1 p-2 border-t border-[var(--border)]">
-      {MOBILE_TABS.map((item) => (
+      {navItems(profile).slice(0, MOBILE_TAB_COUNT).map((item) => (
         <button
           key={item.key}
           onClick={() => go(item.view)}
@@ -366,7 +324,7 @@ function MobileTabBar({ view, go }: { view: View; go: (v: View) => void }) {
               : 'text-[var(--text-secondary)] hover:bg-[var(--surface-variant)]',
           )}
         >
-          {item.icon}
+          <span className="[&>svg]:h-5 [&>svg]:w-5">{item.icon}</span>
           {item.label}
         </button>
       ))}
@@ -404,9 +362,9 @@ function ViewRenderer({ profile, view }: { profile: Profile; view: View }) {
     case 'branch-details':
       return <BranchDetails storeId={view.storeId} branchId={view.branchId} />;
     case 'products':
-      return <ProductsPage scope={view.scope} unpriced={!!view.unpriced} />;
+      return <ProductsPage scope={view.scope} status={view.status} />;
     case 'product-form':
-      return <ProductForm storeId={view.storeId} productId={view.productId} />;
+      return <ProductForm storeId={view.storeId} productId={view.productId} branchId={view.branchId} draft={view.draft} />;
     case 'product-details':
       return <ProductDetails productId={view.productId} />;
     case 'employees':
@@ -416,7 +374,7 @@ function ViewRenderer({ profile, view }: { profile: Profile; view: View }) {
     case 'accounts':
       return <AdminAccountsPage />;
     case 'activities':
-      return <ActivitiesList />;
+      return <ActivitiesList type={view.type} />;
     case 'activity-trends':
       return <ActivityTrendsPage />;
     case 'user-report':
@@ -429,6 +387,10 @@ function ViewRenderer({ profile, view }: { profile: Profile; view: View }) {
       return <BackupPage />;
     case 'store-product-stats':
       return <StoreProductStatsPage />;
+    case 'category-map':
+      return <CategoryMappingPage storeId={view.storeId} />;
+    case 'trendsy-export':
+      return <TrendsyExportPage storeId={view.storeId} inputs={view.inputs} />;
     case 'profile':
       return <ProfilePage />;
     default:

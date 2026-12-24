@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { createEmployeeAccount, createMerchantAccount, updateAccountPermissions } from '@/lib/data/accounts';
-import { generatePassword } from '@/lib/utils';
+import { ACCOUNT_NAME_MAX, emailValidator, generatePassword, nameValidator } from '@/lib/utils';
 import { toastError } from '@/lib/toast';
 import { Modal } from '@/components/ui/modals';
 import { Button } from '@/components/ui/controls';
@@ -10,6 +10,13 @@ import { TextField } from '@/components/ui/fields';
 import { CreatedAccountActions } from '@/components/ui/accountUtils';
 import { KeyRound } from 'lucide-react';
 import type { UserRole } from '@/lib/types';
+
+type FormErrors = Partial<Record<'name' | 'email' | 'password', string | null>>;
+
+function passwordError(password: string): string | null {
+  if (!password) return 'كلمة المرور مطلوبة';
+  return password.length < 8 ? 'كلمة المرور يجب أن تكون 8 محارف على الأقل' : null;
+}
 
 export default function AddAccountDialog({
   open,
@@ -24,28 +31,24 @@ export default function AddAccountDialog({
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState(generatePassword());
+  const [password, setPassword] = useState(generatePassword);
   const [auto, setAuto] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FormErrors>({});
+  /** سبب رفض الخادم. */
+  const [failure, setFailure] = useState<string | null>(null);
   const [created, setCreated] = useState<{ email: string; password: string; name: string } | null>(null);
 
-  const regenerate = () => setPassword(generatePassword());
+  const editPassword = (value: string) => {
+    setPassword(value);
+    setErrors({ ...errors, password: null });
+  };
 
   const submit = async () => {
-    setError(null);
-    if (!email.trim() || !email.includes('@')) {
-      setError('يرجى إدخال بريد إلكتروني صحيح');
-      return;
-    }
-    if (!name.trim()) {
-      setError('يرجى إدخال الاسم الكامل');
-      return;
-    }
-    if (password.length < 8) {
-      setError('كلمة المرور يجب أن تكون 8 محارف على الأقل');
-      return;
-    }
+    const found = { name: nameValidator(name), email: emailValidator(email), password: passwordError(password) };
+    setErrors(found);
+    setFailure(null);
+    if (found.name || found.email || found.password) return;
     setSaving(true);
     try {
       if (role === 'merchant') {
@@ -63,8 +66,9 @@ export default function AddAccountDialog({
       setCreated({ email: email.trim().toLowerCase(), password, name: name.trim() });
       onCreated();
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'تعذر إنشاء الحساب');
-      toastError(typeof e === 'string' ? e : 'تعذر إنشاء الحساب');
+      const reason = typeof e === 'string' ? e : 'تعذّر إنشاء الحساب';
+      setFailure(reason);
+      toastError(reason);
     } finally {
       setSaving(false);
     }
@@ -76,7 +80,8 @@ export default function AddAccountDialog({
     setEmail('');
     setPassword(generatePassword());
     setAuto(true);
-    setError(null);
+    setErrors({});
+    setFailure(null);
     setCreated(null);
   };
 
@@ -93,35 +98,60 @@ export default function AddAccountDialog({
         </div>
       ) : (
         <div className="space-y-4">
-          <TextField label="الاسم الكامل" value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم المستخدم" autoFocus />
+          <TextField
+            label="الاسم الكامل"
+            maxLength={ACCOUNT_NAME_MAX}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setErrors({ ...errors, name: null });
+            }}
+            error={errors.name}
+            autoFocus
+          />
           <TextField
             label="البريد الإلكتروني"
+            type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setErrors({ ...errors, email: null });
+            }}
+            error={errors.email}
             placeholder="name@example.com"
             dir="ltr"
           />
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-[12px] font-semibold text-[var(--text-secondary)]">كلمة المرور</label>
+              <span className="text-[12px] font-semibold text-[var(--text-secondary)]">كلمة المرور</span>
               <button type="button" onClick={() => setAuto(!auto)} className="text-[11px] font-semibold text-[var(--primary)]">
                 {auto ? 'إدخال يدوي' : 'توليد تلقائي'}
               </button>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                dir="ltr"
-                className="flex-1 bg-[var(--input)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-[13px] text-[var(--text)] font-mono"
-              />
-              <Button variant="outline" size="sm" onClick={regenerate} title="توليد كلمة مرور جديدة">
+            <div className="flex items-start gap-2">
+              <div className="flex-1">
+                <TextField
+                  aria-label="كلمة المرور"
+                  value={password}
+                  onChange={(e) => editPassword(e.target.value)}
+                  error={errors.password}
+                  hint={auto ? 'يتم توليد كلمة مرور آمنة تلقائياً.' : undefined}
+                  autoComplete="off"
+                  dir="ltr"
+                  className="font-mono"
+                />
+              </div>
+              <Button variant="outline" onClick={() => editPassword(generatePassword())} title="توليد كلمة مرور جديدة">
                 <KeyRound className="w-4 h-4" />
               </Button>
             </div>
-            {auto && <p className="text-[11px] text-[var(--text-muted)] mt-1">يتم توليد كلمة مرور آمنة تلقائياً.</p>}
           </div>
-          {error && <p className="text-[12px] font-semibold text-[var(--error)]">{error}</p>}
+          {role === 'merchant' && (
+            <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+              سيتم إنشاء التاجر بصلاحية تعديل وبدون صلاحية حذف، ويمكن تعديل صلاحياته لاحقاً من قائمة التجار.
+            </p>
+          )}
+          {failure && <p role="alert" className="text-[12px] font-semibold text-[var(--error)]">{failure}</p>}
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" onClick={closeAll} disabled={saving}>إلغاء</Button>
             <Button onClick={submit} loading={saving}>{saving ? '' : 'إنشاء الحساب'}</Button>

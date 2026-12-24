@@ -30,7 +30,7 @@ export default function PromoteDialog({
       toastSuccess(`تمت ترقية ${account.fullName} إلى مدير`);
       onPromoted();
     } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذرت عملية الترقية');
+      toastError(typeof e === 'string' ? e : 'تعذّرت عملية الترقية');
       setSaving(false);
     }
   };

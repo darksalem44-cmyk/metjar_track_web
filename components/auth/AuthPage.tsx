@@ -2,16 +2,16 @@
 
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { supabase } from '@/lib/supabase';
-import { getProfile } from '@/lib/data/profiles';
 import { Store, Lock, Mail, Eye, EyeOff, AlertCircle, BarChart3, Bell } from 'lucide-react';
 import { translateError } from '@/lib/constants';
 import { toastError } from '@/lib/toast';
+import { emailValidator } from '@/lib/utils';
 
 /**
  * شاشة الدخول فقط: إنشاء الحسابات يتم من لوحة الإدارة (إدارة الحسابات)
  * ولا يُسمح بأي تسجيل ذاتي من الموقع.
  */
-export default function AuthPage() {
+export default function AuthPage({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,29 +44,20 @@ export default function AuthPage() {
     setEmail(emailValue);
     setPassword(passwordValue);
 
-    if (!emailValue) return fail('يرجى إدخال بريد إلكتروني صحيح');
-    // تسجيل الدخول: يُكتفى بوجود بريد غير فارغ، صحة الصيغة تقع على الخادم
+    const emailError = emailValidator(emailValue);
+    if (emailError) return fail(emailError);
     if (!passwordValue) return fail('كلمة المرور مطلوبة');
 
     setLoading(true);
     setError(null);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email: emailValue,
         password: passwordValue,
       });
       if (error) throw error;
-      // المدير قد يكون عطّل الحساب: Supabase لا يعرف is_active، لذا نفحص البروفايل
-      // فور نجاح الدخول (بمعرف المستخدم من الجلسة) ونخرج فوراً مع إظهار رسالة واضحة
-      // بدل الدخول الصامت.
-      const profile = data.user ? await getProfile(data.user.id) : null;
-      if (profile && !profile.isActive) {
-        await supabase.auth.signOut();
-        const msg = 'تم تعطيل حسابك من قبل المدير. يرجى التواصل مع الإدارة لإعادة تفعيله.';
-        setError(msg);
-        toastError(msg);
-        return;
-      }
+      // Supabase لا يعرف is_active: الصفحة تقرأ الحساب ثم تفتح التطبيق أو شاشة «الحساب معطّل»
+      await onSignedIn();
     } catch (err) {
       setError(translateError(err));
       toastError(translateError(err));

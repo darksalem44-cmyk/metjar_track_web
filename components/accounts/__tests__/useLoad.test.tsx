@@ -21,7 +21,7 @@ function Probe({ id, onRender }: { id: string; onRender: (state: Loaded<string>)
   const state = useLoad<string>(
     id,
     (apply) => new Promise((_resolve, reject) => requests.push({ apply, reject })),
-    'تعذر التحميل',
+    'تعذّر التحميل',
   );
   onRender(state);
   return null;
@@ -76,5 +76,5 @@ it('الفشل يظهر للمفتاح الحالي وحده، وreload يعيد
 it('خطأ برمجي غير نصي يُعرض برسالة الشاشة', async () => {
   await show('أ');
   await act(async () => requests[0].reject(new TypeError('x')));
-  expect(current.error).toBe('تعذر التحميل');
+  expect(current.error).toBe('تعذّر التحميل');
 });

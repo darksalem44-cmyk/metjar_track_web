@@ -59,7 +59,7 @@ describe('recoveryRedirect', () => {
 describe('newPasswordErrors', () => {
   it.each([
     ['', '', { password: 'أدخل كلمة المرور الجديدة', confirmation: 'أكّد كلمة المرور' }],
-    ['1234567', '1234567', { password: 'يجب أن تكون 8 أحرف على الأقل' }],
+    ['1234567', '1234567', { password: 'كلمة المرور يجب أن تكون 8 محارف على الأقل' }],
     ['12345678', '12345679', { confirmation: 'كلمتا المرور غير متطابقتين' }],
     ['12345678', '12345678', {}],
   ])('%s / %s', (password, confirmation, expected) => {

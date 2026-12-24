@@ -7,17 +7,17 @@ import type { AccountFilter, ActorWithProfile } from '@/lib/types';
 import { PAGE_SIZE } from '@/lib/data/base';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { BadgeCheck, KeyRound, Plus, Shield, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { BadgeCheck, KeyRound, Pencil, Plus, ShieldCheck, Trash2, User as UserIcon } from 'lucide-react';
 import { Button, CenteredSpinner, Chip, EmptyState, PaginationFooter, Spinner, StatCard, Toggle } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
-import { ConfirmDialog } from '@/components/ui/modals';
 import { usePagedList } from '@/components/ui/usePagedList';
+import ActiveConfirmDialog from './ActiveConfirmDialog';
 import AddAccountDialog from './AddAccountDialog';
 import FilterPills from './FilterPills';
 import PasswordResetDialog from './PasswordResetDialog';
 import PermissionsDialog from './PermissionsDialog';
 import { accountStats, scopeRoles, sortAccounts, statusOptions, type AccountStats } from './accountFilters';
-import { AccountIdentity, LoadError, RoleChip, StatusChip } from './AccountParts';
+import { AccountIdentity, LoadError, NoMatches, RoleChip, StatusChip } from './AccountParts';
 import { useDebounced } from './useDebounced';
 import { useLoad } from './useLoad';
 
@@ -46,12 +46,12 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
     pageSize: PAGE_SIZE,
     fetchPage: (page) => fetchAccounts({ ...criteria, page, pageSize: PAGE_SIZE }),
     fetchCount: () => countAccounts(criteria),
-    errorText: 'تعذر تحميل الحسابات',
+    errorText: 'تعذّر تحميل الحسابات',
   });
   const stats = useLoad<AccountStats>(
     role,
     (apply) => fetchAllAccounts(roles).then((all) => apply(accountStats(all))),
-    'تعذر تحميل الأعداد',
+    'تعذّر تحميل الأعداد',
   );
 
   // ما حُفظ للتو يظهر فوراً، ويسقط عند وصول القائمة المحدَّثة من الخادم
@@ -80,7 +80,7 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
       toastSuccess(isActive ? 'تم تفعيل الحساب' : 'تم تعطيل الحساب');
       accountSaved(account.id, { isActive });
     } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر تحديث الحالة');
+      toastError(typeof e === 'string' ? e : 'تعذّر تحديث الحالة');
     } finally {
       setBusyId(null);
       setActiveTarget(null);
@@ -91,7 +91,12 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
     router.push({ name: 'user-report', actorId: acc.id, role: acc.role, actorName: acc.fullName, actorEmail: acc.email });
   };
 
-  const narrowed = search.trim() !== '' || filter !== 'all';
+  // مما طُلب من الخادم لا مما في الحقل: النتيجة المعروضة تخص البحث السابق إلى أن يُرسل الجديد
+  const narrowed = criteria.search !== '' || filter !== 'all';
+  const clearFilters = () => {
+    setSearch('');
+    setFilter('all');
+  };
   const statValue = (value?: number) => value ?? (stats.error ? '—' : '…');
 
   return (
@@ -124,14 +129,14 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
 
       {list.error ? (
         <LoadError message={list.error} onRetry={list.reload} />
-      ) : list.loading ? (
-        <CenteredSpinner label={`جاري تحميل ${them}...`} />
+      ) : list.loading || (list.refreshing && accounts.length === 0) ? (
+        <CenteredSpinner label={`جارٍ تحميل ${them}...`} />
       ) : accounts.length === 0 && list.page === 0 ? (
-        <EmptyState
-          icon={<UserIcon className="w-6 h-6" />}
-          title={narrowed ? 'لا نتائج مطابقة' : none}
-          subtitle={narrowed ? 'جرّب تعديل كلمة البحث أو الفلتر' : `استخدم زر إضافة ${one} للبدء`}
-        />
+        narrowed ? (
+          <NoMatches onClear={clearFilters} />
+        ) : (
+          <EmptyState icon={<UserIcon className="w-6 h-6" />} title={none} subtitle={`استخدم زر إضافة ${one} للبدء`} />
+        )
       ) : (
         <>
           <div aria-busy={list.refreshing} className={cn('space-y-2.5 transition-opacity', list.refreshing && 'opacity-60')}>
@@ -142,8 +147,11 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
                     <AccountIdentity account={acc}>
                       {acc.role === 'manager' && <RoleChip role="manager" />}
                       <StatusChip active={acc.isActive} />
-                      {acc.role !== 'manager' && (acc.canEdit || acc.canDelete) && (
-                        <Chip tone="purple" icon={<Shield className="w-3 h-3" />} label="صلاحيات" />
+                      {acc.role !== 'manager' && (
+                        <>
+                          {acc.canEdit && <Chip tone="primary" icon={<Pencil className="w-3 h-3" />} label="تعديل" />}
+                          {acc.canDelete && <Chip tone="error" icon={<Trash2 className="w-3 h-3" />} label="حذف" />}
+                        </>
                       )}
                     </AccountIdentity>
                   </div>
@@ -167,7 +175,12 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
                             <Spinner size={16} />
                           </span>
                         ) : (
-                          <Toggle size="sm" checked={acc.isActive} onChange={() => setActiveTarget(acc)} />
+                          <Toggle
+                            label={`حساب ${acc.fullName} مفعّل`}
+                            size="sm"
+                            checked={acc.isActive}
+                            onChange={() => setActiveTarget(acc)}
+                          />
                         )}
                       </>
                     )}
@@ -192,23 +205,15 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
 
       <PasswordResetDialog target={passwordTarget} onClose={() => setPasswordTarget(null)} />
 
-      <ConfirmDialog
-        open={!!activeTarget}
-        title="تغيير حالة الحساب"
-        confirmText={activeTarget?.isActive ? 'تعطيل' : 'تفعيل'}
-        tone={activeTarget?.isActive ? 'danger' : 'primary'}
-        loading={!!busyId}
-        onClose={() => setActiveTarget(null)}
-        onConfirm={() => {
-          if (activeTarget) void toggleActive(activeTarget);
-        }}
-      >
-        <p className="text-[13px] text-[var(--text-secondary)]">
-          {activeTarget?.isActive
-            ? `سيتم تعطيل حساب «${activeTarget.fullName}» ولن يتمكن من تسجيل الدخول.`
-            : `سيتم تفعيل حساب «${activeTarget?.fullName}» والسماح له بتسجيل الدخول.`}
-        </p>
-      </ConfirmDialog>
+      {activeTarget && (
+        <ActiveConfirmDialog
+          account={activeTarget}
+          isActive={!activeTarget.isActive}
+          loading={!!busyId}
+          onClose={() => setActiveTarget(null)}
+          onConfirm={() => void toggleActive(activeTarget)}
+        />
+      )}
 
       {permissionsTarget && (
         <PermissionsDialog

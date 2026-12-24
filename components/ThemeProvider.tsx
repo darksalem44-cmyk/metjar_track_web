@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, createContext, useContext, useCallback } from 'react';
+import { useEffect, useState, useSyncExternalStore, createContext, useContext, useCallback } from 'react';
 
 type Theme = 'light' | 'dark';
 
@@ -23,28 +23,26 @@ function resolveInitial(): Theme {
   return 'light';
 }
 
+const noUpdates = () => () => {};
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(resolveInitial);
-  const [ready, setReady] = useState(false);
+  // المظهر المحفوظ لا يعرفه الخادم: لا يُرسم شيء قبل اكتمال الترطيب
+  const hydrated = useSyncExternalStore(noUpdates, () => true, () => false);
 
   useEffect(() => {
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
     document.documentElement.classList.toggle('dark', theme === 'dark');
     try {
       localStorage.setItem('theme_mode', theme);
     } catch {
       // ignore
     }
-  }, [theme, ready]);
+  }, [theme]);
 
   const setTheme = useCallback((t: Theme) => setThemeState(t), []);
   const toggle = useCallback(() => setThemeState((p) => (p === 'dark' ? 'light' : 'dark')), []);
 
-  if (!ready) return null;
+  if (!hydrated) return null;
 
   return (
     <ThemeContext.Provider value={{ theme, toggle, setTheme }}>

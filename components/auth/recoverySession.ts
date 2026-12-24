@@ -10,7 +10,7 @@ export type RecoveryResult = 'opened' | 'invalid' | 'offline';
 
 /**
  * يفتح جلسة الاستعادة من الرابط، ويعيد opened إن أصبح تعيين كلمة المرور ممكناً.
- * لا تكفي جلسة دخول عادية: تغيير كلمتها من الملف الشخصي يطلب الكلمة الحالية.
+ * لا تكفي جلسة دخول عادية: تغيير كلمتها من «حسابي» يطلب الكلمة الحالية.
  */
 export async function openRecoverySession(href: string): Promise<RecoveryResult> {
   const link = parseRecoveryLink(href);

@@ -33,7 +33,7 @@ export default function UpdatePasswordPage({ onDone }: { onDone?: () => void }) 
       await signOut();
       onDone?.();
     } catch (e) {
-      setFailure(typeof e === 'string' ? e : 'تعذر تغيير كلمة المرور');
+      setFailure(typeof e === 'string' ? e : 'تعذّر تغيير كلمة المرور');
       setSaving(false);
     }
   };

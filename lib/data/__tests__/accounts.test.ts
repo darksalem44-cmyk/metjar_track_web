@@ -1,8 +1,18 @@
+import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { accountSearchPredicate, countAccounts, fetchAccounts, updateAccountActive, updateAccountPermissions } from '../accounts';
+import {
+  accountSearchPredicate,
+  countAccounts,
+  createEmployeeAccount,
+  createMerchantAccount,
+  fetchAccounts,
+  updateAccountActive,
+  updateAccountPermissions,
+} from '../accounts';
 import { cacheKey } from '@/lib/cache';
+import { translateError } from '@/lib/constants';
 import { stubLocalStorage } from '../../__tests__/helpers/storage';
-import { answer, argsOf, queries, resetSupabase } from '../../__tests__/helpers/supabase';
+import { answer, argsOf, queries, resetSupabase, supabase } from '../../__tests__/helpers/supabase';
 
 vi.mock('@/lib/supabase', () => import('../../__tests__/helpers/supabase'));
 
@@ -51,6 +61,54 @@ describe('accountSearchPredicate', () => {
   });
 });
 
+describe('إنشاء الحساب', () => {
+  const account = { email: ' Ali@Site.com ', password: ' 1234567 ', fullName: ' علي ' };
+  /** رد بحالة خطأ كما تعيده مكتبة Supabase: رسالة عامة، والجسم في context. */
+  const refused = (status: number, body: unknown) => ({
+    data: null,
+    error: new FunctionsHttpError(new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })),
+  });
+  const reply = (value: unknown) => supabase.functions.invoke.mockResolvedValueOnce(value);
+
+  it('يرسل البريد والاسم بلا فراغات، وكلمة المرور كما كُتبت', async () => {
+    reply({ data: { success: true }, error: null });
+    await createEmployeeAccount(account);
+    expect(supabase.functions.invoke).toHaveBeenCalledExactlyOnceWith('create-employee', {
+      body: { email: 'ali@site.com', password: ' 1234567 ', full_name: 'علي' },
+    });
+    reply({ data: { success: true, merchant: { id: 'm1', role: 'merchant' } }, error: null });
+    expect((await createMerchantAccount(account)).merchant.id).toBe('m1');
+  });
+
+  it.each([
+    ['رمز في code', { success: false, code: 'EMAIL_ALREADY_EXISTS' }, 'هذا البريد الإلكتروني مسجّل مسبقاً'],
+    ['رمز في error', { error: 'EMAIL_ALREADY_EXISTS' }, 'هذا البريد الإلكتروني مسجّل مسبقاً'],
+    ['رسالة عربية', { success: false, code: 'NEW_CODE', message: 'سبب من الخادم' }, 'سبب من الخادم'],
+  ])('سبب الرفض من جسم الرد، بأي حالة وصل: %s', async (_name, body, text) => {
+    reply(refused(409, body));
+    await expect(createEmployeeAccount(account)).rejects.toBe(text);
+    reply(refused(409, body));
+    await expect(createMerchantAccount(account)).rejects.toBe(text);
+    // حالة ناجحة وجسم يرفض: ليس نجاحاً
+    reply({ data: body, error: null });
+    await expect(createEmployeeAccount(account)).rejects.toBe(text);
+  });
+
+  it('رد بلا سبب مفهوم، ودالة غير موجودة', async () => {
+    reply(refused(500, '<html>'));
+    await expect(createMerchantAccount(account)).rejects.toBe('تعذّر إنشاء التاجر');
+    reply(refused(404, { code: 'NOT_FOUND' }));
+    await expect(createEmployeeAccount(account)).rejects.toBe('لم يتم العثور على خدمة إنشاء الموظف. حاول مرة أخرى لاحقاً');
+    reply({ data: { success: true }, error: null });
+    await expect(createMerchantAccount(account)).rejects.toBe('استجابة غير صالحة من الخادم');
+  });
+
+  it('بلا شبكة: رسالة الاتصال', async () => {
+    reply({ data: null, error: new FunctionsFetchError(new TypeError('Load failed')) });
+    await expect(createEmployeeAccount(account)).rejects.toBe(translateError('Failed to fetch'));
+  });
+});
+
 describe('تحديث الحساب', () => {
   it('ينجح ويُبطل نسخ الحسابات والنشاطات المخزّنة', async () => {
     stubLocalStorage();
@@ -64,7 +122,7 @@ describe('تحديث الحساب', () => {
 
   it('صفر صفوف (منع RLS) فشل لا نجاح', async () => {
     answer('profiles', { data: [] }, { data: [] });
-    await expect(updateAccountActive('u1', true)).rejects.toBe('تعذر تحديث حالة الحساب — تأكد من الصلاحيات');
+    await expect(updateAccountActive('u1', true)).rejects.toBe('تعذّر تحديث حالة الحساب — تأكد من الصلاحيات');
     await expect(updateAccountPermissions('u1', true, false)).rejects.toBe('لا تملك صلاحية تعديل هذا الحساب');
   });
 });

@@ -1,3 +1,4 @@
+import { FunctionsFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { AccountFilter, ActorWithProfile, UserRole } from '@/lib/types';
 import { translateError, AppConstants } from '@/lib/constants';
@@ -90,43 +91,108 @@ export async function fetchAllAccounts(roles?: UserRole[]): Promise<ActorWithPro
   return rows.map(mapAccount);
 }
 
-export async function createEmployeeAccount(opts: {
+interface NewAccount {
   email: string;
   password: string;
   fullName: string;
-}): Promise<void> {
-  const email = opts.email.trim().toLowerCase();
-  if (!email.includes('@')) throw 'يرجى إدخال بريد إلكتروني صحيح';
-  if (opts.password.length < 8) throw 'كلمة المرور يجب أن تكون 8 محارف على الأقل';
-  if (!opts.fullName.trim()) throw 'يرجى إدخال اسم الموظف';
-  const { error } = await supabase.functions.invoke('create-employee', {
-    body: { email, password: opts.password, full_name: opts.fullName.trim() },
+}
+
+/** رد دالتي الإنشاء. سبب الرفض رمز في code أو error_code أو error، ونصه في message أو error. */
+interface CreateAnswer {
+  success?: unknown;
+  code?: unknown;
+  error_code?: unknown;
+  error?: unknown;
+  message?: unknown;
+  merchant?: Row;
+}
+
+interface CreateTexts {
+  /** الدالة غير موجودة على الخادم. */
+  missing: string;
+  /** فشل لا نعرف سببه. */
+  failed: string;
+  codes: Record<string, string>;
+}
+
+const sharedCodes = {
+  UNAUTHORIZED: 'يجب تسجيل الدخول أولاً',
+  INVALID_SESSION: 'يجب تسجيل الدخول أولاً',
+  INVALID_EMAIL: 'يرجى إدخال بريد إلكتروني صحيح',
+  WEAK_PASSWORD: 'كلمة المرور يجب أن تكون 8 محارف على الأقل',
+  INVALID_PASSWORD: 'كلمة المرور يجب أن تكون 8 محارف على الأقل',
+  EMAIL_ALREADY_EXISTS: 'هذا البريد الإلكتروني مسجّل مسبقاً',
+  USER_ALREADY_EXISTS: 'هذا البريد الإلكتروني مسجّل مسبقاً',
+};
+
+/** الرموز ونصوصها كما في الموبايل: employee_service.dart وmerchant_remote_data_source_impl.dart. */
+const createTexts: Record<'create-employee' | 'create-merchant', CreateTexts> = {
+  'create-employee': {
+    missing: 'لم يتم العثور على خدمة إنشاء الموظف. حاول مرة أخرى لاحقاً',
+    failed: 'تعذّر إنشاء الموظف',
+    codes: {
+      ...sharedCodes,
+      FORBIDDEN: 'صلاحية إنشاء الموظفين مخصصة للمدير فقط',
+      MANAGER_REQUIRED: 'صلاحية إنشاء الموظفين مخصصة للمدير فقط',
+      INVALID_FULL_NAME: 'يرجى إدخال اسم الموظف',
+      ACCOUNT_DISABLED: 'لا يمكن إنشاء موظف لحساب معطّل',
+      AUTH_USER_CREATE_FAILED: 'تعذّر إنشاء حساب الموظف',
+      PROFILE_CREATE_FAILED: 'تعذّر إنشاء ملف الموظف',
+    },
+  },
+  'create-merchant': {
+    missing: 'لم يتم العثور على خدمة إنشاء التاجر. حاول مرة أخرى لاحقاً',
+    failed: 'تعذّر إنشاء التاجر',
+    codes: {
+      ...sharedCodes,
+      FORBIDDEN: 'صلاحية إنشاء التجار مخصصة للمدير فقط',
+      MANAGER_REQUIRED: 'صلاحية إنشاء التجار مخصصة للمدير فقط',
+      INVALID_FULL_NAME: 'يرجى إدخال اسم صحيح',
+      AUTH_USER_CREATE_FAILED: 'تعذّر إنشاء حساب التاجر',
+      PROFILE_CREATE_FAILED: 'تعذّر إنشاء ملف التاجر',
+    },
+  },
+};
+
+function refusalText({ code, error_code, error, message }: CreateAnswer, { codes, failed }: CreateTexts): string {
+  const known = [code, error_code, error].find((c) => typeof c === 'string' && Object.hasOwn(codes, c));
+  if (known) return codes[known as string];
+  const text = [message, error].find((t) => typeof t === 'string' && t.trim());
+  return text ? translateError(text) : failed;
+}
+
+/** ينشئ الحساب ويعيد رد الخادم، أو يرمي سبب الرفض. الرفض يصل بحالة خطأ أو في جسم رد ناجح الحالة. */
+async function createAccount(
+  name: 'create-employee' | 'create-merchant',
+  { email, password, fullName }: NewAccount,
+): Promise<CreateAnswer> {
+  const texts = createTexts[name];
+  const { data, error } = await supabase.functions.invoke(name, {
+    body: { email: email.trim().toLowerCase(), password, full_name: fullName.trim() },
   });
-  if (error) throw functionErrorMessage(error, 'تعذر إنشاء الموظف');
+  if (error instanceof FunctionsFetchError) throw translateError('Failed to fetch');
+  if (error) {
+    // المكتبة تضع رسالة عامة في الخطأ، ورد الدالة نفسه في context
+    const response: unknown = error.context;
+    if (!(response instanceof Response)) throw texts.failed;
+    if (response.status === 404) throw texts.missing;
+    const body: unknown = await response.json().catch(() => null);
+    throw refusalText((body ?? {}) as CreateAnswer, texts);
+  }
+  const answer = (data ?? {}) as CreateAnswer;
+  if (answer.success !== true && (answer.success === false || (answer.code ?? answer.error_code ?? answer.error) != null)) {
+    throw refusalText(answer, texts);
+  }
+  return answer;
+}
+
+export async function createEmployeeAccount(opts: NewAccount): Promise<void> {
+  await createAccount('create-employee', opts);
   accountsChanged();
 }
 
-export async function createMerchantAccount(opts: {
-  email: string;
-  password: string;
-  fullName: string;
-}): Promise<{ merchant: ActorWithProfile }> {
-  const response = await supabase.functions.invoke('create-merchant', {
-    body: {
-      email: opts.email.trim().toLowerCase(),
-      password: opts.password,
-      full_name: opts.fullName.trim(),
-    },
-  });
-  const data = response.data as { success?: unknown; error?: unknown; message?: unknown; merchant?: Row } | null;
-  if (!data || data['success'] !== true) {
-    const message =
-      (typeof data?.['error'] === 'string' && data['error']) ||
-      (typeof data?.['message'] === 'string' && data['message']) ||
-      'تعذر إنشاء التاجر';
-    throw message;
-  }
-  const merchant = data['merchant'];
+export async function createMerchantAccount(opts: NewAccount): Promise<{ merchant: ActorWithProfile }> {
+  const { merchant } = await createAccount('create-merchant', opts);
   if (!merchant) throw 'استجابة غير صالحة من الخادم';
   accountsChanged();
   return { merchant: mapAccount(merchant) };
@@ -145,7 +211,7 @@ async function updateAccount(id: string, changes: Row, refusedMessage: string): 
 }
 
 export async function updateAccountActive(id: string, isActive: boolean): Promise<void> {
-  await updateAccount(id, { is_active: isActive }, 'تعذر تحديث حالة الحساب — تأكد من الصلاحيات');
+  await updateAccount(id, { is_active: isActive }, 'تعذّر تحديث حالة الحساب — تأكد من الصلاحيات');
 }
 
 export async function updateAccountPermissions(
@@ -166,7 +232,7 @@ export async function updateAccountDetails(id: string, input: AccountDetailsInpu
   await updateAccount(
     id,
     { full_name: input.fullName, is_active: input.isActive },
-    'تعذر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير',
+    'تعذّر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير',
   );
 }
 
@@ -180,7 +246,7 @@ export async function promoteEmployeeToManager(employeeId: string): Promise<void
     p_employee_id: employeeId,
   });
   if (error) throw translateError(error);
-  if (data === false) throw 'تعذرت عملية الترقية — تأكد أن الحساب موظف نشط';
+  if (data === false) throw 'تعذّرت عملية الترقية — تأكد أن الحساب موظف نشط';
   accountsChanged();
 }
 
@@ -206,20 +272,7 @@ export async function adminResetPassword(accountId: string, newPassword: string)
     },
   );
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw translateError(String(body?.error ?? body?.message ?? 'تعذر إعادة تعيين كلمة المرور'));
+  if (!res.ok || (body && typeof body === 'object' && body['success'] !== true)) {
+    throw translateError(String(body?.error ?? body?.message ?? 'تعذّر إعادة تعيين كلمة المرور'));
   }
-  if (body && typeof body === 'object' && body['success'] !== true) {
-    throw translateError(String(body?.error ?? body?.message ?? 'تعذر إعادة تعيين كلمة المرور'));
-  }
-}
-
-function functionErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error === 'string') return error.trim() || fallback;
-  if (!error || typeof error !== 'object') return fallback;
-  const e = error as { message?: unknown; context?: { message?: unknown; error?: unknown } };
-  if (typeof e.message === 'string' && e.message.trim()) return translateError(e.message);
-  const details = e.context?.message ?? e.context?.error;
-  if (typeof details === 'string' && details.trim()) return details;
-  return fallback;
 }

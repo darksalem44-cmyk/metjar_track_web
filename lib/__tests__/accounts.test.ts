@@ -34,7 +34,7 @@ describe('updateAccountDetails', () => {
   it('منع RLS الصامت (صفر صفوف) يُرفض برسالة والكاش يبقى', async () => {
     answer('profiles', { data: [] });
     await expect(updateAccountDetails('u1', input)).rejects.toBe(
-      'تعذر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير',
+      'تعذّر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير',
     );
     expect(cachedTeam()).not.toBeNull();
   });
@@ -61,6 +61,6 @@ describe('promoteEmployeeToManager', () => {
 
   it('الخادم لم يُرقِّ الحساب: يُرفض', async () => {
     supabase.rpc.mockResolvedValue({ data: false, error: null });
-    await expect(promoteEmployeeToManager('u1')).rejects.toBe('تعذرت عملية الترقية — تأكد أن الحساب موظف نشط');
+    await expect(promoteEmployeeToManager('u1')).rejects.toBe('تعذّرت عملية الترقية — تأكد أن الحساب موظف نشط');
   });
 });

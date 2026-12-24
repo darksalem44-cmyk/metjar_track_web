@@ -59,7 +59,7 @@ function ResetForm({ target, onClose }: { target: ActorWithProfile; onClose: () 
       toastSuccess('تم تغيير كلمة مرور المستخدم بنجاح');
       onClose();
     } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر إعادة تعيين كلمة المرور');
+      toastError(typeof e === 'string' ? e : 'تعذّر إعادة تعيين كلمة المرور');
       setConfirming(false);
       setSaving(false);
     }

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { Store, ArrowRight, FileText } from 'lucide-react';
 
 /**
@@ -28,14 +29,14 @@ export default function LegalPageShell({
             />
             <span className="text-[14px] font-bold text-[var(--text)] truncate">متجر تراك</span>
           </div>
-          <a
+          <Link
             href="/"
             className="pill pill-sm shrink-0"
             aria-label="العودة إلى التطبيق"
           >
             <ArrowRight className="w-3.5 h-3.5" />
             العودة للتطبيق
-          </a>
+          </Link>
         </div>
       </header>
 
