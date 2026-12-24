@@ -42,4 +42,7 @@ next-env.d.ts
 
 # Supabase CLI state
 supabase/.temp/
-supabase\functions
+
+# local run output and editor state
+*.log
+.freebuff/
