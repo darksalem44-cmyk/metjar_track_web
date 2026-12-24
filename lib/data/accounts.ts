@@ -2,7 +2,7 @@ import { FunctionsFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { AccountFilter, ActorWithProfile, UserRole } from '@/lib/types';
 import { translateError, AppConstants } from '@/lib/constants';
-import { fetchAllRows, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import { containsPattern, fetchAllRows, resolvePage, type Row, type PageParams, type PageResult } from './base';
 import { cacheBump } from '@/lib/cache';
 
 const ACCOUNT_SELECT = 'id, email, full_name, role, can_edit, can_delete, is_active, created_at';
@@ -37,8 +37,7 @@ export interface AccountCriteria {
  * والنقطتان نصاً لا جزءاً من صيغة الفلتر، و% و_ تُبحث كما هي.
  */
 export function accountSearchPredicate(term: string): string {
-  const pattern = `%${term.trim().replace(/[\\%_]/g, '\\$&')}%`;
-  const quoted = `"${pattern.replace(/[\\"]/g, '\\$&')}"`;
+  const quoted = `"${containsPattern(term).replace(/[\\"]/g, '\\$&')}"`;
   return `full_name.ilike.${quoted},email.ilike.${quoted}`;
 }
 

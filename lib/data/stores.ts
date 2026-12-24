@@ -1,10 +1,11 @@
-﻿import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import type { Store, Profile, CustomFields, WeekDay } from '@/lib/types';
 import { translateError } from '@/lib/constants';
 import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
 import { normalizePhone } from '@/lib/format';
 import {
   changedColumns,
+  containsPattern,
   COUNT_TTL_MS,
   fetchAllRows,
   insertOnce,
@@ -82,7 +83,7 @@ export async function fetchStores(params: StoreListParams): Promise<PageResult<S
     .order('id');
 
   if (search?.trim()) {
-    query = query.ilike('name', `%${search.trim()}%`);
+    query = query.ilike('name', containsPattern(search));
   }
   if (createdBy?.trim()) {
     query = query.eq('created_by', createdBy);
@@ -110,7 +111,7 @@ export async function countAllStores(filter: { search?: string; createdBy?: stri
   const createdBy = filter.createdBy?.trim() ?? '';
   return cachedCount(cacheKey('stores', `count:u:${createdBy}:q:${search}`), COUNT_TTL_MS, async () => {
     let query = supabase.from('stores').select('id', { count: 'exact', head: true }).is('deleted_at', null);
-    if (search) query = query.ilike('name', `%${search}%`);
+    if (search) query = query.ilike('name', containsPattern(search));
     if (createdBy) query = query.eq('created_by', createdBy);
     const { count, error } = await query;
     if (error) throw translateError(error);

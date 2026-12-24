@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createStore, updateStore, type StoreInput } from '@/lib/data/stores';
+import { createStore, fetchStores, updateStore, type StoreInput } from '@/lib/data/stores';
 import type { Store } from '@/lib/types';
 import { answer, argsOf, queries, resetSupabase } from '../../__tests__/helpers/supabase';
 
@@ -15,6 +15,12 @@ const saved: Store = {
 };
 
 beforeEach(resetSupabase);
+
+it('البحث يأخذ ما كُتب كما هو: % و_ ليسا رمزين خاصين', async () => {
+  answer('stores', { data: [] });
+  await fetchStores({ page: 0, pageSize: 20, search: ' 50%_a ' });
+  expect(argsOf(queries[0], 'ilike')).toEqual(['name', String.raw`%50\%\_a%`]);
+});
 
 describe('تعديل المتجر', () => {
   it('مع الصف المحفوظ تُرسل الأعمدة المختلفة عنه فقط', async () => {

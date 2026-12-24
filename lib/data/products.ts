@@ -1,4 +1,4 @@
-﻿import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import type { AttributeValue, Product, ProductOption, CurrencyCode, PriceOption } from '@/lib/types';
 import { translateError } from '@/lib/constants';
 import { cacheBump, cachedCount, cacheKey } from '@/lib/cache';
@@ -6,7 +6,7 @@ import { effectiveOptions, legacyColumns, parseOptions, sameOptions, serialiseOp
 import { parseValues, serialiseValues } from '@/lib/trendsy/values';
 import { indexReference, type TrendsyLabels } from '@/lib/trendsy/reference';
 import type { ReadinessFilter } from '@/lib/trendsy/missing';
-import { changedColumns, COUNT_TTL_MS, insertOnce, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import { changedColumns, containsPattern, COUNT_TTL_MS, insertOnce, resolvePage, type Row, type PageParams, type PageResult } from './base';
 import { getTrendsyReferenceState, loadTrendsyReference } from './trendsyReference';
 
 /** الأعمدة التي يقرؤها mapProduct — تمنع سحب JSON كامل لكل منتج في كل صفحة. */
@@ -80,7 +80,7 @@ interface FilterBuilder {
 function applyFilter<Q>(query: Q, filter: ProductFilter): Q {
   const { search, storeIds, storeId, branchId, readiness } = filter;
   let q = query as FilterBuilder;
-  if (search?.trim()) q = q.ilike('name', `%${search.trim()}%`);
+  if (search?.trim()) q = q.ilike('name', containsPattern(search));
   if (storeId?.trim()) q = q.eq('store_id', storeId);
   if (branchId?.trim()) q = q.eq('branch_id', branchId);
   if (storeIds) q = q.in('store_id', storeIds);

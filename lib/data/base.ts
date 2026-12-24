@@ -46,6 +46,11 @@ export async function fetchAllRows(
   }
 }
 
+/** نمط ilike لنص يحتوي ما كُتب. الرموز الخاصة % و_ و\ تُبحث كما هي لا كأي حرف. */
+export function containsPattern(text: string): string {
+  return `%${text.trim().replace(/[\\%_]/g, '\\$&')}%`;
+}
+
 // ─────────────── الكتابة ───────────────
 
 /** عمود نصي اختياري: مشذّب، والفارغ null. */
