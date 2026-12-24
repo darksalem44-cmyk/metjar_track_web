@@ -1,15 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { translateError } from '@/lib/constants';
+import { IMAGE_ACCEPT, type ImageKind } from '@/lib/image-prepare';
+import { deleteImageObjects, isStoredPath, resolveImageUrl, uploadImage } from '@/lib/supabase';
+import { toastError } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { resolveImageUrl, uploadImageObject, buildImagePath, isStoredPath } from '@/lib/supabase';
-import { Image as ImageIcon, Plus, X, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Image as ImageIcon, Plus, X, Loader2 } from 'lucide-react';
 import { Modal } from './modals';
-
-function getExt(name: string): string {
-  const m = name.match(/\.([a-zA-Z0-9]+)$/);
-  return m ? m[1] : 'jpg';
-}
 
 /** صورة مسقطة من مسار تخزين أو رابط مباشر. */
 export function ResolvedImage({
@@ -24,7 +22,9 @@ export function ResolvedImage({
   onLoad?: () => void;
 }) {
   const resolved = useImageResolver(src);
-  const [failed, setFailed] = useState(false);
+  // الفشل مرتبط بصورته: الانتقال إلى صورة أخرى لا يبقي أيقونة الفشل
+  const [failedSrc, setFailedSrc] = useState<string>();
+  const failed = !!src && failedSrc === src;
 
   if (!src || !resolved || failed) {
     return (
@@ -44,7 +44,7 @@ export function ResolvedImage({
       alt={alt ?? ''}
       loading="lazy"
       onLoad={onLoad}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={cn('object-cover', className)}
     />
   );
@@ -52,125 +52,226 @@ export function ResolvedImage({
 
 /** يحوّل أي مسار إلى رابط صورة قابل للعرض. */
 export function useImageResolver(src?: string): string | undefined {
-  const [resolved, setResolved] = useState<string | undefined>(undefined);
+  const [resolved, setResolved] = useState<{ src: string; url: string }>();
   useEffect(() => {
     if (!src) return;
     let alive = true;
     resolveImageUrl(src).then((url) => {
-      if (alive) setResolved(url || src);
+      if (alive) setResolved({ src, url: url || src });
     });
     return () => {
       alive = false;
     };
   }, [src]);
-  return resolved;
+  return resolved && resolved.src === src ? resolved.url : undefined;
 }
 
 function Thumb({
   src,
-  alt,
   onRemove,
   onOpen,
-  uploading,
+  isCover,
+  onMakeCover,
 }: {
   src: string;
-  alt?: string;
-  onRemove?: () => void;
-  onOpen?: () => void;
-  uploading?: boolean;
+  onRemove: () => void;
+  onOpen: () => void;
+  isCover?: boolean;
+  onMakeCover?: () => void;
 }) {
   return (
     <div className="group relative w-24 h-24 rounded-[14px] overflow-hidden border border-[var(--border)] bg-[var(--surface-variant)] shadow-[var(--shadow-xs)] transition-[box-shadow,border-color,transform] duration-[var(--dur-2)] ease-[var(--ease-out)] hover:border-[var(--border-light)] hover:shadow-[var(--shadow-md)] hover:-translate-y-0.5">
-      <button type="button" onClick={onOpen} className={cn('block w-full h-full', onOpen && 'cursor-zoom-in')}>
-        <ResolvedImage src={src} alt={alt} className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]" />
+      <button type="button" onClick={onOpen} aria-label="تكبير الصورة" className="block w-full h-full cursor-zoom-in">
+        <ResolvedImage src={src} alt="" className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]" />
       </button>
-      {uploading && (
-        <div className="absolute inset-0 grid place-items-center bg-black/40">
-          <Loader2 className="w-5 h-5 animate-spin text-white" />
-        </div>
+      {isCover && (
+        <span className="absolute inset-x-0 bottom-0 bg-[var(--primary)] py-1 text-center text-[10px] font-bold leading-none text-white pointer-events-none">
+          الغلاف
+        </span>
       )}
-      {onRemove && (
+      {onMakeCover && (
         <button
           type="button"
-          onClick={onRemove}
-          aria-label="إزالة الصورة"
-          className="absolute top-1.5 end-1.5 grid place-items-center w-6 h-6 rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-[var(--error)] active:scale-90"
+          onClick={onMakeCover}
+          className="absolute inset-x-0 bottom-0 bg-black/55 py-1 text-center text-[10px] font-semibold leading-none text-white backdrop-blur-sm hover:bg-[var(--primary)]"
         >
-          <X className="w-3.5 h-3.5" />
+          اجعلها الغلاف
         </button>
+      )}
+      <RemoveButton onClick={onRemove} />
+    </div>
+  );
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="إزالة الصورة"
+      className="absolute top-1.5 end-1.5 grid place-items-center w-6 h-6 rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-[var(--error)] active:scale-90"
+    >
+      <X className="w-3.5 h-3.5" />
+    </button>
+  );
+}
+
+/** «صورة واحدة»، «صورتين»، «5 صور»، «12 صورة» — بعد «تعذّر رفع» و«لم تُضف». */
+function imagesCount(n: number): string {
+  if (n === 1) return 'صورة واحدة';
+  if (n === 2) return 'صورتين';
+  return n <= 10 ? `${n} صور` : `${n} صورة`;
+}
+
+/**
+ * لنموذج فيه أكثر من منتقي صور: هل يوجد رفع جارٍ في أي منها؟
+ * تُمرَّر الدالة إلى onUploadingChange في كل منتقٍ، ويُعطَّل زر الحفظ أثناء الرفع.
+ */
+export function useUploading(): [uploading: boolean, onUploadingChange: (uploading: boolean) => void] {
+  const [active, setActive] = useState(0);
+  const onUploadingChange = useCallback((uploading: boolean) => setActive((n) => n + (uploading ? 1 : -1)), []);
+  return [active > 0, onUploadingChange];
+}
+
+interface UploadOptions {
+  folder: string;
+  kind?: ImageKind;
+  /** يُستدعى بـ true عند بدء الرفع وبـ false عند انتهائه (مرة لكل منهما). */
+  onUploadingChange?: (uploading: boolean) => void;
+}
+
+/**
+ * رفع ملفات واحداً بعد آخر. كل صورة تكتمل تصل فوراً إلى onUploaded، فلا تضيع بفشل
+ * التي بعدها، والفاشلة تُعرض أسبابها. صورة اكتملت بعد إغلاق النموذج تُحذف من التخزين.
+ */
+function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const upload = async (files: File[], onUploaded: (path: string) => void) => {
+    const failures: string[] = [];
+    onUploadingChange?.(true);
+    for (let i = 0; i < files.length && mounted.current; i++) {
+      setProgress({ done: i, total: files.length });
+      try {
+        const path = await uploadImage(folder, files[i], kind);
+        if (mounted.current) onUploaded(path);
+        else deleteImageObjects([path]).catch(() => {});
+      } catch (error) {
+        failures.push(translateError(error));
+      }
+    }
+    setProgress(null);
+    onUploadingChange?.(false);
+    if (failures.length > 0) {
+      toastError(`تعذّر رفع ${imagesCount(failures.length)}: ${[...new Set(failures)].join('، ')}`, 6000);
+    }
+  };
+
+  return { progress, upload };
+}
+
+const addTileClass =
+  'rounded-[14px] border-2 border-dashed border-[var(--border-light)] bg-[var(--input)] flex flex-col items-center justify-center gap-1 text-[var(--text-muted)] transition-[border-color,background-color,color,transform,box-shadow] duration-[var(--dur-2)] ease-[var(--ease-out)] hover:border-[var(--primary)] hover:bg-[var(--primary-surface)] hover:text-[var(--primary-dark)] hover:-translate-y-0.5 hover:shadow-[var(--shadow-sm)] active:scale-[0.97] disabled:opacity-50';
+
+function PickerLabel({ label, count }: { label?: string; count?: string }) {
+  if (!label && !count) return null;
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <p className="text-[12px] font-semibold text-[var(--text-secondary)]">{label}</p>
+      {count && (
+        <span className="text-[11px] font-semibold text-[var(--text-muted)] tnum" dir="ltr">
+          {count}
+        </span>
       )}
     </div>
   );
 }
 
+/** منتقي صور متعددة. الأولى هي الغلاف. */
 export function ImagePicker({
   value,
   onChange,
   folder,
   label,
-  max = 5,
+  max = 10,
   className,
   hint,
-}: {
+  onUploadingChange,
+}: Omit<UploadOptions, 'kind'> & {
   value: string[];
   onChange: (next: string[]) => void;
-  folder: string;
   label?: string;
   max?: number;
   className?: string;
   hint?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [viewer, setViewer] = useState<string | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const { progress, upload } = useImageUpload({ folder, onUploadingChange });
 
-  const handleFiles = useCallback(
-    async (files: FileList | null) => {
-      if (!files || files.length === 0) return;
-      setUploading(true);
-      try {
-        const entries = Array.from(files);
-        const next = [...value];
-        const slots = max - next.length;
-        for (let i = 0; i < entries.length && i < slots; i++) {
-          const file = entries[i];
-          const path = buildImagePath(folder, getExt(file.name));
-          const done = await uploadImageObject(path, file);
-          next.push(done);
-        }
-        onChange(next);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setUploading(false);
-        if (inputRef.current) inputRef.current.value = '';
-      }
-    },
-    [value, onChange, folder, max],
-  );
+  // الرفع يمتد عبر عدة رسومات: يضيف إلى القائمة الحالية لا إلى ما كانت عليه عند اختيار الملفات
+  const latest = useRef({ value, onChange });
+  useEffect(() => {
+    latest.current = { value, onChange };
+  });
+  const change = (update: (current: string[]) => string[]) => {
+    const next = update(latest.current.value);
+    latest.current.value = next;
+    latest.current.onChange(next);
+  };
 
-  const canAdd = value.length < max;
+  const handleFiles = async (picked: FileList | null) => {
+    const files = Array.from(picked ?? []);
+    if (inputRef.current) inputRef.current.value = '';
+    if (files.length === 0) return;
+    const accepted = files.slice(0, Math.max(0, max - value.length));
+    if (accepted.length < files.length) {
+      toastError(`لم تُضف ${imagesCount(files.length - accepted.length)}: الحد الأقصى ${imagesCount(max)}`, 6000);
+    }
+    if (accepted.length > 0) await upload(accepted, (path) => change((current) => [...current, path]));
+  };
 
   return (
     <div className={cn('space-y-2', className)}>
-      {label && <p className="text-[12px] font-semibold text-[var(--text-secondary)]">{label}</p>}
+      <PickerLabel label={label} count={`${value.length} / ${max}`} />
       <div className="flex flex-wrap gap-2">
-        {value.map((p) => (
+        {value.map((path, i) => (
           <Thumb
-            key={p}
-            src={p}
-            onOpen={() => setViewer(p)}
-            onRemove={() => onChange(value.filter((x) => x !== p))}
+            key={path}
+            src={path}
+            isCover={i === 0}
+            onOpen={() => setViewerIndex(i)}
+            onRemove={() => change((current) => current.filter((p) => p !== path))}
+            onMakeCover={i > 0 ? () => change((current) => [path, ...current.filter((p) => p !== path)]) : undefined}
           />
         ))}
-        {canAdd && (
+        {(value.length < max || progress) && (
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            disabled={uploading}
-            className="w-24 h-24 rounded-[14px] border-2 border-dashed border-[var(--border-light)] bg-[var(--input)] grid place-items-center text-[var(--text-muted)] transition-[border-color,background-color,color,transform,box-shadow] duration-[var(--dur-2)] ease-[var(--ease-out)] hover:border-[var(--primary)] hover:bg-[var(--primary-surface)] hover:text-[var(--primary-dark)] hover:-translate-y-0.5 hover:shadow-[var(--shadow-sm)] active:scale-[0.97] disabled:opacity-50"
+            disabled={!!progress}
+            aria-label="إضافة صور"
+            className={cn('w-24 h-24', addTileClass)}
           >
-            {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-6 h-6" />}
+            {progress ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                {progress.total > 1 && (
+                  <span className="text-[11px] tnum" dir="ltr">
+                    {progress.done + 1} / {progress.total}
+                  </span>
+                )}
+              </>
+            ) : (
+              <Plus className="w-6 h-6" />
+            )}
           </button>
         )}
       </div>
@@ -178,107 +279,143 @@ export function ImagePicker({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_ACCEPT}
         multiple
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
-      <Modal open={!!viewer} onClose={() => setViewer(null)} title="الصورة">
-        {viewer && (
-          <div className="rounded-xl overflow-hidden">
-            <ResolvedImage src={viewer} alt="" className="w-full max-h-[70vh] object-contain bg-[var(--surface-variant)]" />
-          </div>
-        )}
-      </Modal>
+      <ImageGallery images={value} index={viewerIndex} onIndexChange={setViewerIndex} />
     </div>
   );
 }
 
+/** منتقي صورة واحدة. kind="qr" لرموز الدفع حتى تبقى قابلة للمسح بعد الضغط. */
 export function SingleImagePicker({
   value,
   onChange,
   folder,
+  kind,
   label,
   hint,
-}: {
+  onUploadingChange,
+}: UploadOptions & {
   value?: string;
   onChange: (next?: string) => void;
-  folder: string;
   label?: string;
   hint?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [viewer, setViewer] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const { progress, upload } = useImageUpload({ folder, kind, onUploadingChange });
 
-  const handleFile = useCallback(
-    async (files: FileList | null) => {
-      const file = files?.[0];
-      if (!file) return;
-      setUploading(true);
-      try {
-        const path = buildImagePath(folder, getExt(file.name));
-        const done = await uploadImageObject(path, file);
-        onChange(done);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        setUploading(false);
-        if (inputRef.current) inputRef.current.value = '';
-      }
-    },
-    [folder, onChange],
-  );
+  const latestOnChange = useRef(onChange);
+  useEffect(() => {
+    latestOnChange.current = onChange;
+  });
+
+  const handleFile = async (picked: FileList | null) => {
+    const file = picked?.[0];
+    if (file) await upload([file], (path) => latestOnChange.current(path));
+    if (inputRef.current) inputRef.current.value = '';
+  };
 
   return (
     <div className="space-y-2">
-      {label && <p className="text-[12px] font-semibold text-[var(--text-secondary)]">{label}</p>}
+      <PickerLabel label={label} />
       {value ? (
         <div className="group relative w-32 h-32 rounded-[14px] overflow-hidden border border-[var(--border)] shadow-[var(--shadow-sm)]">
           <button
             type="button"
-            onClick={() => setViewer(true)}
+            onClick={() => setViewerIndex(0)}
             aria-label="تكبير الصورة"
             className="block w-full h-full cursor-zoom-in"
           >
             <ResolvedImage src={value} alt="" className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]" />
           </button>
-          <button
-            type="button"
-            onClick={() => onChange(undefined)}
-            aria-label="إزالة الصورة"
-            className="absolute top-1.5 end-1.5 grid place-items-center w-6 h-6 rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-[var(--error)] active:scale-90"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          <RemoveButton onClick={() => onChange(undefined)} />
         </div>
       ) : (
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-          className="w-32 h-32 rounded-[14px] border-2 border-dashed border-[var(--border-light)] bg-[var(--input)] grid place-items-center text-[var(--text-muted)] transition-[border-color,background-color,color,transform,box-shadow] duration-[var(--dur-2)] ease-[var(--ease-out)] hover:border-[var(--primary)] hover:bg-[var(--primary-surface)] hover:text-[var(--primary-dark)] hover:-translate-y-0.5 hover:shadow-[var(--shadow-sm)] active:scale-[0.97] disabled:opacity-50 flex-col gap-1"
+          disabled={!!progress}
+          className={cn('w-32 h-32', addTileClass)}
         >
-          {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-6 h-6" />}
-          {!uploading && <span className="text-[11px]">إضافة صورة</span>}
+          {progress ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-6 h-6" />}
+          {!progress && <span className="text-[11px]">إضافة صورة</span>}
         </button>
       )}
       {hint && <p className="text-[11px] text-[var(--text-muted)]">{hint}</p>}
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_ACCEPT}
         className="hidden"
         onChange={(e) => handleFile(e.target.files)}
       />
-      <Modal open={viewer} onClose={() => setViewer(false)} title="الصورة">
-        {value && (
-          <div className="flex items-center justify-center">
-            <ResolvedImage src={value} alt="" className="max-h-[70vh] object-contain rounded-xl" />
-          </div>
-        )}
-      </Modal>
+      <ImageGallery images={value ? [value] : []} index={viewerIndex} onIndexChange={setViewerIndex} />
     </div>
+  );
+}
+
+/**
+ * عارض الصور: السابق والتالي وعدّاد، ومفاتيح الأسهم (الأيسر = التالي، باتجاه القراءة).
+ * index = null مغلق.
+ */
+export function ImageGallery({
+  images,
+  index,
+  onIndexChange,
+  title = 'عرض الصورة',
+}: {
+  images: string[];
+  index: number | null;
+  onIndexChange: (index: number | null) => void;
+  title?: string;
+}) {
+  const current = index === null ? undefined : images[index];
+  const navigable = !!current && images.length > 1;
+
+  const step = (delta: number) => {
+    if (index !== null) onIndexChange((index + delta + images.length) % images.length);
+  };
+  const onArrow = useEffectEvent((delta: number) => step(delta));
+
+  useEffect(() => {
+    if (!navigable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') onArrow(1);
+      else if (e.key === 'ArrowRight') onArrow(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigable]);
+
+  return (
+    <Modal open={!!current} onClose={() => onIndexChange(null)} title={title} maxWidth={640}>
+      <div className="flex items-center gap-2">
+        {navigable && (
+          <button type="button" onClick={() => step(-1)} aria-label="الصورة السابقة" className="btn-nav">
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        )}
+        <ResolvedImage
+          src={current}
+          alt=""
+          className="flex-1 min-w-0 min-h-40 max-h-[65vh] object-contain rounded-xl bg-[var(--surface-variant)]"
+        />
+        {navigable && (
+          <button type="button" onClick={() => step(1)} aria-label="الصورة التالية" className="btn-nav">
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {navigable && index !== null && (
+        <p className="mt-3 text-center text-[12px] font-semibold text-[var(--text-secondary)] tnum" dir="ltr" aria-live="polite">
+          {index + 1} / {images.length}
+        </p>
+      )}
+    </Modal>
   );
 }
 

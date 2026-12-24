@@ -7,14 +7,15 @@ import type { Row } from './base';
 /** الأعمدة التي يقرؤها mapProfile. */
 const PROFILE_SELECT = 'id, email, full_name, role, can_edit, can_delete, is_active, created_at';
 
+/** null = لا يوجد حساب بهذا المعرّف. فشل الطلب يُرمى حتى لا يُعامَل كحساب محذوف. */
 export async function getProfile(id: string): Promise<Profile | null> {
   const { data, error } = await supabase
     .from('profiles')
     .select(PROFILE_SELECT)
     .eq('id', id)
-    .single();
-  if (error) return null;
-  return mapProfile(data);
+    .maybeSingle();
+  if (error) throw translateError(error);
+  return data ? mapProfile(data) : null;
 }
 
 export async function getProfileByEmail(email: string): Promise<Profile | null> {
@@ -22,9 +23,9 @@ export async function getProfileByEmail(email: string): Promise<Profile | null> 
     .from('profiles')
     .select(PROFILE_SELECT)
     .eq('email', email)
-    .single();
-  if (error) return null;
-  return mapProfile(data);
+    .maybeSingle();
+  if (error) throw translateError(error);
+  return data ? mapProfile(data) : null;
 }
 
 /**

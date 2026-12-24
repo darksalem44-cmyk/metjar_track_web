@@ -52,6 +52,20 @@ export interface Store {
   actualDistance?: number;
   customFields: CustomFields;
   deletedAt?: string;
+  // ── بيانات ترندسي ──
+  nameEn?: string;
+  /** ماذا يبيع المتجر؟ */
+  description?: string;
+  /** اسم الشخص المسؤول. */
+  contactName?: string;
+  logoImageUrl?: string;
+  /** التصنيفات الرئيسية في ترندسي (معرّفات الجذور، حتى 3). */
+  trendsyCategoryIds: string[];
+  /** السوق في ترندسي؛ غير موجود = خارج الأسواق. */
+  trendsyMarketId?: string;
+  closedDays: WeekDay[];
+  /** ما ينقص المتجر لترندسي؛ لا يصل إلا مع القراءة (غير موجود بعد الحفظ مباشرة). */
+  trendsyMissing?: string[];
 }
 
 export interface Branch {
@@ -89,11 +103,117 @@ export interface PriceOption {
   price: number;
 }
 
+// ─────────────── كتالوج ترندسي ───────────────
+
+/** أيام الأسبوع كما تُخزَّن في stores.closed_days. */
+export type WeekDay = 'sat' | 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
+
+/**
+ * قيمة خاصية: نوع واحد فقط من optionCodes / text / number / boolean.
+ * extra يحمل أي مفتاح لا تعرفه هذه النسخة حتى لا يضيع عند الحفظ.
+ */
+export interface AttributeValue {
+  code: string;
+  optionCodes?: string[];
+  text?: string;
+  /** نص رقمي كما يستقبله ترندسي («500» أو «12.5»). */
+  number?: string;
+  boolean?: boolean;
+  extra?: Record<string, unknown>;
+}
+
+/** صنف يُباع من المنتج: سعره وكميته وقيم خصائصه (عنصر من products.options). */
+export interface ProductOption {
+  key: string;
+  name: string | null;
+  values: AttributeValue[];
+  /** بعملة المنتج؛ null = بلا سعر. */
+  price: number | null;
+  /** السعر قبل الخصم. */
+  compareAt: number | null;
+  stockQty: number | null;
+  /** false = متوفر دائماً (الكمية غير متابَعة). */
+  trackQuantity: boolean;
+  sku: string | null;
+  unit: string | null;
+  unitValue: number | null;
+  extra?: Record<string, unknown>;
+}
+
+export type TrendsyFieldLevel = 'product' | 'variant';
+export type TrendsyAttributeType = 'select' | 'multi_select' | 'number' | 'text' | 'boolean';
+
+export interface TrendsyCategoryField {
+  code: string;
+  level: TrendsyFieldLevel;
+  required: boolean;
+}
+
+export interface TrendsyCategory {
+  id: string;
+  slug: string;
+  parentId?: string;
+  rootId: string;
+  nameAr: string;
+  nameEn?: string;
+  /** «المنزل والمطبخ › ديكور المنزل» */
+  pathAr: string;
+  depth: number;
+  sort: number;
+  isLeaf: boolean;
+  isActive: boolean;
+  /** حقول التصنيف بترتيب العرض. */
+  fields: TrendsyCategoryField[];
+}
+
+export interface TrendsyAttributeOption {
+  code: string;
+  label: string;
+  /** «#RRGGBB» لخيارات اللون. */
+  color?: string;
+}
+
+export interface TrendsyAttribute {
+  code: string;
+  labelAr: string;
+  type: TrendsyAttributeType;
+  /** رمز وحدة من trendsy_units. */
+  unit?: string;
+  options: TrendsyAttributeOption[];
+}
+
+export interface TrendsyUnit {
+  code: string;
+  dimension: string;
+  symbol: string;
+  nameAr: string;
+  sort: number;
+}
+
+export interface TrendsyMarket {
+  id: string;
+  code: string;
+  slug: string;
+  nameAr: string;
+  kind: string;
+  governorate?: string;
+  sort: number;
+  isActive: boolean;
+}
+
+export interface TrendsyReference {
+  categories: TrendsyCategory[];
+  attributes: TrendsyAttribute[];
+  units: TrendsyUnit[];
+  markets: TrendsyMarket[];
+}
+
 export interface Product {
   id: string;
   storeId: string;
   branchId?: string;
   name: string;
+  /** السعر القديم (0 = بلا سعر). للعرض استخدم productPrice في lib/trendsy/options. */
   price: number;
   currency: CurrencyCode;
   /** سعة/كمية العبوة (مثال 500)، تأتي دائماً مع unit. */
@@ -113,6 +233,17 @@ export interface Product {
   updatedAt: string;
   storeName?: string;
   branchName?: string;
+  // ── بيانات ترندسي ──
+  nameEn?: string;
+  descriptionEn?: string;
+  trendsyCategoryId?: string;
+  extraCategoryIds: string[];
+  /** قيم خصائص المنتج نفسه (خصائص الأصناف داخل options). */
+  attributes: AttributeValue[];
+  /** ما يُباع فعلاً؛ فارغة للمنتجات القديمة — اقرأها دائماً عبر effectiveOptions. */
+  options: ProductOption[];
+  /** ما ينقص المنتج لترندسي؛ لا يصل إلا مع القراءة (غير موجود بعد الحفظ مباشرة). */
+  trendsyMissing?: string[];
 }
 
 export interface ActivityEvent {

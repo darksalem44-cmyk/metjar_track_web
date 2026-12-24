@@ -1,0 +1,232 @@
+{
+ "category": {
+  "id": "01a076b6-26a7-7261-b1c1-50bb29e59a19",
+  "slug": "mens-clothing",
+  "fields": [
+   {
+    "code": "colour",
+    "level": "variant",
+    "required": false
+   },
+   {
+    "code": "material",
+    "level": "product",
+    "required": false
+   },
+   {
+    "code": "brand",
+    "level": "product",
+    "required": false
+   },
+   {
+    "code": "power_watt",
+    "level": "product",
+    "required": false
+   },
+   {
+    "code": "model_number",
+    "level": "product",
+    "required": false
+   },
+   {
+    "code": "handmade",
+    "level": "product",
+    "required": false
+   }
+  ]
+ },
+ "attributes": {
+  "colour": {
+   "type": "select",
+   "label_ar": "اللون",
+   "unit": null,
+   "options": [
+    {
+     "code": "red",
+     "label": "أحمر",
+     "color": "#FF0000"
+    }
+   ]
+  },
+  "material": {
+   "type": "multi_select",
+   "label_ar": "الخامة",
+   "unit": null,
+   "options": [
+    {
+     "code": "cotton",
+     "label": "قطن",
+     "color": null
+    },
+    {
+     "code": "linen",
+     "label": "كتان",
+     "color": null
+    }
+   ]
+  },
+  "brand": {
+   "type": "select",
+   "label_ar": "الماركة",
+   "unit": null,
+   "options": [
+    {
+     "code": "zara",
+     "label": "زارا",
+     "color": null
+    }
+   ]
+  },
+  "power_watt": {
+   "type": "number",
+   "label_ar": "القدرة (واط)",
+   "unit": null,
+   "options": []
+  },
+  "model_number": {
+   "type": "text",
+   "label_ar": "الموديل",
+   "unit": null,
+   "options": []
+  },
+  "handmade": {
+   "type": "boolean",
+   "label_ar": "صناعة يدوية",
+   "unit": null,
+   "options": []
+  }
+ },
+ "products": [
+  {
+   "id": "0a1b2c3d-4e5f-4711-8899-aabbccddeeff",
+   "name": "قميص قطن",
+   "name_en": null,
+   "description": "قميص، بأكمام طويلة",
+   "description_en": null,
+   "currency": "SYP",
+   "attributes": [],
+   "options": [
+    {
+     "key": "k1",
+     "name": null,
+     "values": [],
+     "price": 85000,
+     "compare_at": null,
+     "stock_qty": null,
+     "track_quantity": true,
+     "sku": null,
+     "unit": null,
+     "unit_value": null
+    }
+   ]
+  },
+  {
+   "id": "0a1b2c3d-4e5f-4711-8899-000000000002",
+   "name": "قميص \"سليم\", أزرق",
+   "name_en": "Slim shirt",
+   "description": "سطر أول\nسطر ثان",
+   "description_en": null,
+   "currency": "SYP",
+   "attributes": [
+    {
+     "code": "material",
+     "option_codes": [
+      "cotton",
+      "linen"
+     ]
+    },
+    {
+     "code": "brand",
+     "option_codes": [
+      "zara"
+     ]
+    },
+    {
+     "code": "power_watt",
+     "number": "12.5"
+    },
+    {
+     "code": "model_number",
+     "text": "X,1"
+    },
+    {
+     "code": "handmade",
+     "boolean": true
+    }
+   ],
+   "options": [
+    {
+     "key": "k1",
+     "name": null,
+     "values": [
+      {
+       "code": "colour",
+       "option_codes": [
+        "red"
+       ]
+      }
+     ],
+     "price": 12500,
+     "compare_at": 15000,
+     "stock_qty": 4,
+     "track_quantity": true,
+     "sku": "SH-1",
+     "unit": null,
+     "unit_value": null
+    }
+   ]
+  },
+  {
+   "id": "1111aaaa-4e5f-4711-8899-000000000003",
+   "name": "قميص قطن",
+   "name_en": null,
+   "description": "قميص، بأكمام طويلة",
+   "description_en": null,
+   "currency": "USD",
+   "attributes": [],
+   "options": [
+    {
+     "key": "k1",
+     "name": null,
+     "values": [],
+     "price": 3.75,
+     "compare_at": 3.76,
+     "stock_qty": null,
+     "track_quantity": false,
+     "sku": "SH-1",
+     "unit": null,
+     "unit_value": null
+    }
+   ]
+  },
+  {
+   "id": "2222bbbb-4e5f-4711-8899-000000000004",
+   "name": "قميص قطن",
+   "name_en": null,
+   "description": "قميص، بأكمام طويلة",
+   "description_en": null,
+   "currency": "TRY",
+   "attributes": [],
+   "options": [
+    {
+     "key": "k1",
+     "name": "طقم",
+     "values": [],
+     "price": 120,
+     "compare_at": 150,
+     "stock_qty": null,
+     "track_quantity": true,
+     "sku": null,
+     "unit": null,
+     "unit_value": null
+    }
+   ]
+  }
+ ],
+ "params": {
+  "usd_rate": "13250",
+  "try_rate": "312.5",
+  "default_stock": 10
+ },
+ "expected_csv": "﻿name_ar,name_en,description_ar,description_en,variant_name_ar,variant_name_en,sku,price_minor,compare_at_minor,stock_qty,attr_colour,attr_material,attr_brand,attr_power_watt,attr_model_number,attr_handmade\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,MT-0A1B2C3D4E5F,8500000,,10,,,,,,\r\n\"قميص \"\"سليم\"\", أزرق\",Slim shirt,\"سطر أول\nسطر ثان\",,أحمر,,SH-1,1250000,1500000,4,red,cotton|linen,zara,12.5,\"X,1\",true\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,SH-1-2,4969000,4982000,9999,,,,,,\r\nقميص قطن,,قميص، بأكمام طويلة,,طقم,,MT-2222BBBB4E5F,3750000,4688000,10,,,,,,\r\n"
+}

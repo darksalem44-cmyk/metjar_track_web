@@ -5,6 +5,7 @@ import type {
   CurrencyCode,
   PeriodKey,
   UserRole,
+  WeekDay,
 } from './types';
 
 export const AppConstants = {
@@ -284,8 +285,26 @@ export const unitLabels: Record<string, string> = Object.fromEntries(
 
 export const currencyLabels: Record<CurrencyCode, string> = {
   SYP: 'ل.س',
-  USD: 'دولار',
+  USD: '$',
   TRY: 'ل.ت',
+};
+
+/** أيام الأسبوع بترتيب العرض (السبت أولاً). */
+export const weekDayLabels: Record<WeekDay, string> = {
+  sat: 'السبت',
+  sun: 'الأحد',
+  mon: 'الاثنين',
+  tue: 'الثلاثاء',
+  wed: 'الأربعاء',
+  thu: 'الخميس',
+  fri: 'الجمعة',
+};
+
+/** عناوين مجموعات «السوق» بحسب trendsy_markets.kind. */
+export const marketKindLabels: Record<string, string> = {
+  souk: 'الأسواق',
+  street: 'الشوارع',
+  mall: 'المولات',
 };
 
 // رسائل الخطأ العربية الموحّدة
@@ -308,9 +327,33 @@ export const errorMessages: Record<string, string> = {
   'database does not allow nulls': 'تعذّر إتمام العملية',
   'Invalid recovery token': 'رابط الاستعادة غير صالح',
   'Failed to fetch': 'تعذّر الاتصال بالخادم',
+  'Load failed': 'تعذّر الاتصال بالخادم', // Safari
+  'NetworkError when attempting': 'تعذّر الاتصال بالخادم', // Firefox
   'Network error': 'خطأ في الشبكة',
+  'rate limit': 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة',
+  'JWT expired': 'انتهت الجلسة، سجّل الدخول من جديد',
   '410 Gone': 'انتهت صلاحية الرابط',
-  '42501': 'المدير قام بتعطيل حسابك',
+  // دوال ومشغّلات قاعدة البيانات
+  'Authentication is required': 'يجب تسجيل الدخول أولاً',
+  'Active profile not found': 'الحساب غير موجود أو معطّل',
+  'You are not allowed to delete': 'لا تملك صلاحية الحذف',
+  'confirmation name does not match': 'الاسم المكتوب لا يطابق الاسم المطلوب',
+  'Branch not found or already deleted': 'الفرع غير موجود أو محذوف',
+  'Store not found or already deleted': 'المتجر غير موجود أو محذوف',
+  'parent store is not active': 'المتجر الرئيسي غير نشط',
+  'selected parent store does not exist': 'المتجر الرئيسي غير موجود',
+  'cannot be attached to a deleted store': 'لا يمكن إضافة فرع إلى متجر محذوف',
+  'Only a main store can have branches': 'لا يمكن إضافة فروع إلا لمتجر رئيسي',
+  'branch owner must match': 'صاحب الفرع يجب أن يكون صاحب المتجر',
+  'can own only one active main store': 'تملك متجراً واحداً فقط. يمكنك إضافة الفروع والمنتجات من صفحة متجرك.',
+  'already owns more than one active main store': 'هذا المستخدم يملك أكثر من متجر رئيسي نشط',
+  'selected branch does not exist': 'الفرع المحدد غير موجود أو غير نشط',
+  'must match the branch parent store': 'الفرع المحدد لا يتبع هذا المتجر',
+  // ربط تصنيفات ترندسي
+  EDIT_NOT_ALLOWED: 'لا تملك صلاحية تعديل منتجات هذا المتجر',
+  INVALID_CATEGORY: 'اختر تصنيفاً نهائياً من تصنيفات ترندسي',
+  CATEGORY_OUTSIDE_STORE: 'التصنيف خارج التصنيفات الرئيسية للمتجر',
+  STORE_NOT_FOUND: 'المتجر غير موجود',
   // رموز أخطاء edge function إعادة تعيين كلمة المرور
   UNAUTHORIZED: 'يجب تسجيل الدخول أولاً',
   FORBIDDEN: 'صلاحيات غير كافية — المدير فقط يستطيع تنفيذ هذا الإجراء',
@@ -326,17 +369,34 @@ export const errorMessages: Record<string, string> = {
   PASSWORD_UPDATE_FAILED: 'تعذّر تحديث كلمة المرور',
 };
 
+/** رموز PostgREST و SQLSTATE: تصل في error.code والرسالة معها إنجليزية. */
+const errorCodeMessages: Record<string, string> = {
+  '42501': 'ليس لديك صلاحية لتنفيذ هذا الإجراء',
+  PGRST116: 'العنصر غير موجود، أو ليس لديك صلاحية عليه',
+  PGRST301: 'انتهت الجلسة، سجّل الدخول من جديد',
+  '23505': 'العنصر موجود مسبقاً',
+  '23503': 'العنصر مرتبط ببيانات أخرى غير موجودة أو ما زالت تستخدمه',
+  '23502': 'توجد بيانات مطلوبة ناقصة',
+  '23514': 'إحدى القيم غير مقبولة، راجع البيانات المدخلة',
+  '22P02': 'إحدى القيم غير مقبولة، راجع البيانات المدخلة',
+  '57014': 'استغرقت العملية وقتاً طويلاً، أعد المحاولة',
+};
+
+const UNEXPECTED_ERROR = 'حدث خطأ غير متوقع';
+
+/** رسالة عربية لأي خطأ. ما لا نعرفه يُسجَّل بنصه في الطرفية ولا يُعرض بالإنجليزية. */
 export function translateError(error: unknown): string {
-  if (!error) return 'حدث خطأ غير متوقع';
-  const message = (error as { message?: unknown })?.message;
+  if (!error) return UNEXPECTED_ERROR;
+  const { message, code } = (typeof error === 'object' ? error : {}) as { message?: unknown; code?: unknown };
   const raw = typeof error === 'string' ? error : typeof message === 'string' ? message : '';
-  for (const key of Object.keys(errorMessages)) {
-    if (raw.includes(key)) return errorMessages[key];
-  }
-  if (/^4\d{2}/.test(raw.trim()) || /^5\d{2}/.test(raw.trim())) {
-    const code = raw.trim().split(' ')[0];
-    if (errorMessages[code]) return errorMessages[code];
-  }
-  if (raw.includes('duplicate key')) return 'العنصر موجود مسبقاً';
-  return raw || 'حدث خطأ غير متوقع';
+
+  // الرسالة المعروفة أدق من الرمز: دوال قاعدة البيانات تكتب سببها فيها
+  const known = Object.keys(errorMessages).find((key) => raw.includes(key));
+  if (known) return errorMessages[known];
+  if (typeof code === 'string' && errorCodeMessages[code]) return errorCodeMessages[code];
+  if (raw.includes('duplicate key')) return errorCodeMessages['23505'];
+  if (/[\u0600-\u06FF]/.test(raw)) return raw;
+
+  console.error('خطأ غير مترجم', error);
+  return UNEXPECTED_ERROR;
 }

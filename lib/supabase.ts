@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { AppConstants } from './constants';
+import { prepareImage, type ImageKind } from './image-prepare';
 
 export const supabase = createClient(
   AppConstants.supabaseUrl,
@@ -33,11 +34,25 @@ export async function uploadImageObject(
   return path;
 }
 
+/** يجهّز الصورة ويرفعها إلى المجلد ويعيد مسارها. يرمي رسالة عربية إن رُفض الملف. */
+export async function uploadImage(folder: string, file: File, kind: ImageKind = 'photo'): Promise<string> {
+  const prepared = await prepareImage(file, kind);
+  return uploadImageObject(buildImagePath(folder, prepared.extension), prepared.file);
+}
+
 export async function deleteImageObjects(paths: string[]): Promise<void> {
   const valid = paths.filter(Boolean);
   if (valid.length === 0) return;
   const { error } = await supabase.storage.from(bucket).remove(valid);
   if (error) throw error;
+}
+
+/** الصور التي كانت محفوظة ولم تعد مستعملة بعد التعديل (لحذفها من التخزين). */
+export function removedImages(
+  original: (string | undefined | null)[],
+  current: (string | undefined | null)[],
+): string[] {
+  return filterStoredPaths(original).filter((path) => !current.includes(path));
 }
 
 /** التعامل مع أيصورة برمجية: path كامل أو URL مباشر. */

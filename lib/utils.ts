@@ -1,6 +1,10 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { normalizePhone } from './format';
 import type { PeriodKey } from './types';
+
+export { formatNumber, formatPrice, formatUnit, normalizeDigits, normalizePhone, numericInput, parseNumber, phoneInput } from './format';
+export { formatProductPrice, priceRange } from './trendsy/options';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -12,30 +16,6 @@ export function formatDistanceText(distance?: number): string {
   if (distance === null || distance === undefined) return '';
   if (distance < 1000) return `${distance.toFixed(0)} م`;
   return `${(distance / 1000).toFixed(1)} كم`;
-}
-
-export function formatPrice(price: number, currency: string = 'SYP'): string {
-  const value = Number.isInteger(price) ? price.toString() : price.toFixed(1);
-  return `${value} ${currency}`;
-}
-
-/** السعة مع وحدتها للعرض (مثال «500 غ»)، أو نص فارغ إن لم تُحدَّد. */
-export function formatUnit(value?: number, unit?: string, labels: Record<string, string> = {}): string {
-  if (value === undefined || !unit) return '';
-  const amount = Number.isInteger(value) ? value.toString() : String(Number(value.toFixed(3)));
-  return `${amount} ${labels[unit] ?? unit}`;
-}
-
-/** أقل وأعلى سعر بين السعة الأساسية والسعات الإضافية (لعرض «من … »). */
-export function priceRange(product: { price: number; priceOptions: { price: number }[] }): { min: number; max: number } {
-  const prices = [product.price, ...product.priceOptions.map((o) => o.price)];
-  return { min: Math.min(...prices), max: Math.max(...prices) };
-}
-
-/** سعر بطاقة المنتج: «من أقل سعر» إن كانت له سعات إضافية، وإلا سعره المعتاد. */
-export function formatProductPrice(product: { price: number; currency: string; priceOptions: { price: number }[] }): string {
-  if (product.priceOptions.length === 0) return formatPrice(product.price, product.currency);
-  return `من ${formatPrice(priceRange(product).min, product.currency)}`;
 }
 
 export function formatDateTime(value: string | Date): string {
@@ -113,10 +93,11 @@ export function addressValidator(value?: string | null): string | null {
   return null;
 }
 
+/** الهاتف اختياري، لكن المكتوب منه يجب أن يكون رقماً صالحاً (نفس قاعدة الموبايل). */
 export function phoneValidator(value?: string | null): string | null {
-  const phone = value?.trim() ?? '';
-  if (!phone) return 'رقم الهاتف مطلوب';
-  if (!/^[0-9]+$/.test(phone)) return 'رقم الهاتف غير صحيح';
+  const phone = normalizePhone(value ?? '');
+  if (!phone) return null;
+  if (!/^\+?\d{7,15}$/.test(phone)) return 'رقم الهاتف غير صحيح';
   return null;
 }
 

@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
-import { currencyLabels, translateError } from '@/lib/constants';
-import type { ActivityAction, ActivityEntityType, CurrencyCode } from '@/lib/types';
+import { translateError } from '@/lib/constants';
+import { parseOptions } from '@/lib/trendsy/options';
+import type { ActivityAction, ActivityEntityType } from '@/lib/types';
 import { formatPrice } from '@/lib/utils';
 import type { Row } from './data/base';
 import type { EventDetails } from '@/lib/types';
@@ -358,37 +359,66 @@ export function alertSeverity(action: ActivityAction, priceChanged: boolean): Al
   return 'info';
 }
 
+/** أسعار منتج لحظة حدث واحد. */
 export interface PriceSnapshot {
-  eventAt: string;
+  /** عمود السعر كما هو في اللقطة (0 = بلا سعر). */
   price: number;
-  currency?: string;
-  /** بصمة السعات الإضافية وأسعارها؛ نص فارغ للمنتج ذي السعة الواحدة أو للقطات الأقدم من الميزة. */
-  options?: string;
+  currency: string;
+  /** بصمة السعات الإضافية القديمة (price_options): أي تغيير في سعة أو وحدة أو سعر يغيّرها. */
+  capacities: string;
+  /** سعر كل صنف في options بمفتاحه (0 = بلا سعر). فارغة لما حُفظ قبل الأصناف. */
+  optionPrices: Map<string, number>;
+  /** كل الأسعار المختلفة فوق الصفر، كُتبت بالشكل القديم أو كأصناف. */
+  prices: Set<number>;
 }
 
-/** بصمة ثابتة للسعات الإضافية: أي تغيير في سعة أو وحدة أو سعر يغيّرها. */
-function optionsSignature(raw: unknown): string {
-  if (!Array.isArray(raw) || raw.length === 0) return '';
-  return raw
-    .map((o) => `${Number(o?.unit_value)}|${String(o?.unit ?? '')}|${Number(o?.price)}`)
-    .sort()
-    .join(';');
-}
-
-function priceOf(details: unknown): { price: number; currency?: string; options: string } | null {
+function priceOf(details: unknown): PriceSnapshot | null {
   const row = readEventDetails(details);
   const price = Number(row['price']);
   if (!Number.isFinite(price)) return null;
+
+  const capacities = (Array.isArray(row['price_options']) ? row['price_options'] : []).map((o) => ({
+    unitValue: Number(o?.unit_value),
+    unit: String(o?.unit ?? ''),
+    price: Number(o?.price),
+  }));
+  const optionPrices = new Map(parseOptions(row['options']).map((o) => [o.key, o.price ?? 0]));
+  const prices = optionPrices.size > 0 ? [...optionPrices.values()] : [price, ...capacities.map((c) => c.price)];
+
   return {
     price,
-    currency: typeof row['currency'] === 'string' ? row['currency'] : undefined,
-    options: optionsSignature(row['price_options']),
+    currency: typeof row['currency'] === 'string' ? row['currency'] : 'SYP',
+    capacities: capacities.map((c) => `${c.unitValue}|${c.unit}|${c.price}`).sort().join(';'),
+    optionPrices,
+    prices: new Set(prices.filter((p) => p > 0)),
   };
 }
 
-function priceText(snapshot: { price: number; currency?: string }): string {
-  const code = (snapshot.currency ?? 'SYP') as CurrencyCode;
-  return formatPrice(snapshot.price, currencyLabels[code] ?? code);
+function priceChangeText(previous: PriceSnapshot, from: number, current: PriceSnapshot, to: number): string {
+  const text = (price: number, currency: string) => (price > 0 ? formatPrice(price, currency) : 'بلا سعر');
+  return `تغيّر السعر من ${text(from, previous.currency)} إلى ${text(to, current.currency)}`;
+}
+
+/** وصف تغيّر السعر بين لقطتين متتاليتين، أو null إن لم يتغيّر. */
+function priceChange(previous: PriceSnapshot, current: PriceSnapshot): string | null {
+  if (previous.optionPrices.size === 0 && current.optionPrices.size === 0) {
+    if (current.price !== previous.price) return priceChangeText(previous, previous.price, current, current.price);
+    return current.capacities === previous.capacities ? null : 'تغيّرت أسعار السعات الإضافية';
+  }
+
+  // الحفظ الأول بالنموذج الجديد ينقل السعر والسعات إلى أصناف بالأسعار نفسها، وعمود السعر
+  // يصبح 0 متى بقي صنف بلا سعر؛ لذلك تُقارن أسعار الأصناف لا شكل تخزينها ولا ذلك العمود.
+  const sameOptions = [...current.optionPrices].every(
+    ([key, price]) => (previous.optionPrices.get(key) ?? price) === price,
+  );
+  const samePrices =
+    current.prices.size === previous.prices.size && [...current.prices].every((p) => previous.prices.has(p));
+  if (sameOptions && samePrices) return null;
+
+  // سعر المنتج كما يظهر في القوائم: أقل سعر بين أصنافه
+  const lowest = (snapshot: PriceSnapshot) => (snapshot.prices.size > 0 ? Math.min(...snapshot.prices) : 0);
+  const [from, to] = [lowest(previous), lowest(current)];
+  return from === to ? 'تغيّرت أسعار الأصناف' : priceChangeText(previous, from, current, to);
 }
 
 interface EventLike {
@@ -408,13 +438,13 @@ export function previousPricesByEvent(
   current: EventLike[],
   history: PriceHistoryRow[],
 ): Record<string, PriceSnapshot | undefined> {
-  const byEntity = new Map<string, PriceSnapshot[]>();
+  const byEntity = new Map<string, { eventAt: string; snapshot: PriceSnapshot }[]>();
   for (const row of history) {
     if (!row.entity_id) continue;
     const snapshot = priceOf(row.details);
     if (!snapshot) continue;
     const list = byEntity.get(row.entity_id) ?? [];
-    list.push({ eventAt: row.event_at, price: snapshot.price, currency: snapshot.currency, options: snapshot.options });
+    list.push({ eventAt: row.event_at, snapshot });
     byEntity.set(row.entity_id, list);
   }
   for (const list of byEntity.values()) list.sort((a, b) => a.eventAt.localeCompare(b.eventAt));
@@ -425,8 +455,8 @@ export function previousPricesByEvent(
     const list = byEntity.get(row.entity_id);
     if (!list) continue;
     let previous: PriceSnapshot | undefined;
-    for (const snapshot of list) {
-      if (snapshot.eventAt < row.event_at) previous = snapshot;
+    for (const { eventAt, snapshot } of list) {
+      if (eventAt < row.event_at) previous = snapshot;
       else break;
     }
     if (previous) result[row.id] = previous;
@@ -473,11 +503,8 @@ export function buildAlerts(
     const previous = previousPrices[row.id];
     const currentPrice =
       row.event_action === 'updated' && row.entity_type === 'product' ? priceOf(row.details) : null;
-    const priceChanged =
-      !!previous && !!currentPrice && Number.isFinite(currentPrice.price)
-        ? // السعر الأساسي أو سعر أي سعة إضافية تغيّر
-          currentPrice.price !== previous.price || currentPrice.options !== (previous.options ?? '')
-        : false;
+    const priceDetail = previous && currentPrice ? priceChange(previous, currentPrice) : null;
+    const priceChanged = priceDetail !== null;
     const actor = row.actor_id ? actors.get(row.actor_id) : undefined;
 
     return {
@@ -495,12 +522,7 @@ export function buildAlerts(
       actorRole: row.actor_role ?? actor?.role,
       eventAt: row.event_at,
       title: eventPhrase(event),
-      detail:
-        priceChanged && previous && currentPrice
-          ? currentPrice.price !== previous.price
-            ? `تغيّر السعر من ${priceText(previous)} إلى ${priceText(currentPrice)}`
-            : 'تغيّرت أسعار السعات الإضافية'
-          : eventBriefDetail(row.details, row.entity_type),
+      detail: priceDetail ?? eventBriefDetail(row.details, row.entity_type),
     };
   });
 }

@@ -7,6 +7,7 @@ const MANAGER_ONLY_VIEWS: View['name'][] = [
   'accounts',
   'activities',
   'activity-trends',
+  'user-report',
   'alerts',
   'alerts-archive',
   'backup',

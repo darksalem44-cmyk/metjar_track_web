@@ -2,6 +2,8 @@
 import type { Branch, CustomFields } from '@/lib/types';
 import type { Row } from './base';
 import { translateError } from '@/lib/constants';
+import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
+import { normalizePhone } from '@/lib/format';
 import { cacheBump } from '@/lib/cache';
 
 /** الأعمدة التي يقرؤها mapBranch — بدل سحب كل أعمدة الجدول. */
@@ -49,10 +51,11 @@ export async function fetchBranchesByStore(storeId: string): Promise<Branch[]> {
   return (data ?? []).map(mapBranch);
 }
 
+/** null = الفرع غير موجود أو محذوف. فشل الطلب يُرمى حتى لا يُعرض على أنه حذف. */
 export async function fetchBranchById(id: string): Promise<Branch | null> {
-  const { data, error } = await supabase.from('branches').select(BRANCH_SELECT).eq('id', id).is('deleted_at', null).single();
-  if (error || !data) return null;
-  return mapBranch(data);
+  const { data, error } = await supabase.from('branches').select(BRANCH_SELECT).eq('id', id).is('deleted_at', null).maybeSingle();
+  if (error) throw translateError(error);
+  return data ? mapBranch(data) : null;
 }
 
 export interface BranchInput {
@@ -75,17 +78,18 @@ export interface BranchInput {
   paymeraWalletId?: string;
   paymeraQrImageUrl?: string;
   customFields: CustomFields;
+  /** موقع الموظف لحظة الإضافة: يُحفظ عند الإنشاء فقط ولا يغيّره أي تعديل. */
   userLatitude?: number;
   userLongitude?: number;
 }
 
-export async function createBranch(input: BranchInput, createdBy: string): Promise<Branch> {
-  const row = {
-    store_id: input.storeId,
+/** أعمدة الفرع للإدخال والتعديل معاً. */
+function toRow(input: BranchInput): Row {
+  return {
     name: input.name,
     branch_code: input.branchCode || null,
     category: input.category || null,
-    phone: input.phone || null,
+    phone: normalizePhone(input.phone ?? '') || null,
     address: input.address || null,
     notes: input.notes || null,
     latitude: input.latitude ?? null,
@@ -98,10 +102,17 @@ export async function createBranch(input: BranchInput, createdBy: string): Promi
     shamcash_qr_image_url: input.shamcashQrImageUrl || null,
     paymera_wallet_id: input.paymeraWalletId || null,
     paymera_qr_image_url: input.paymeraQrImageUrl || null,
+    custom_fields: buildCustomFields(customFieldEntries(input.customFields), input.customFields),
+    is_active: input.isActive,
+  };
+}
+
+export async function createBranch(input: BranchInput, createdBy: string): Promise<Branch> {
+  const row = {
+    ...toRow(input),
+    store_id: input.storeId,
     user_latitude: input.userLatitude ?? null,
     user_longitude: input.userLongitude ?? null,
-    custom_fields: input.customFields,
-    is_active: input.isActive,
     created_by: createdBy,
   };
   const { data, error } = await supabase.from('branches').insert(row).select(BRANCH_SELECT).single();
@@ -112,29 +123,7 @@ export async function createBranch(input: BranchInput, createdBy: string): Promi
 }
 
 export async function updateBranch(id: string, input: BranchInput): Promise<Branch> {
-  const row = {
-    name: input.name,
-    branch_code: input.branchCode || null,
-    category: input.category || null,
-    phone: input.phone || null,
-    address: input.address || null,
-    notes: input.notes || null,
-    latitude: input.latitude ?? null,
-    longitude: input.longitude ?? null,
-    cover_image_urls: input.coverImageUrls,
-    signage_image_url: input.signageImageUrl || null,
-    open_at: input.openAt || null,
-    close_at: input.closeAt || null,
-    shamcash_wallet_id: input.shamcashWalletId || null,
-    shamcash_qr_image_url: input.shamcashQrImageUrl || null,
-    paymera_wallet_id: input.paymeraWalletId || null,
-    paymera_qr_image_url: input.paymeraQrImageUrl || null,
-    user_latitude: input.userLatitude ?? null,
-    user_longitude: input.userLongitude ?? null,
-    custom_fields: input.customFields,
-    is_active: input.isActive,
-    updated_at: new Date().toISOString(),
-  };
+  const row = { ...toRow(input), updated_at: new Date().toISOString() };
   const { data, error } = await supabase.from('branches').update(row).eq('id', id).select(BRANCH_SELECT).single();
   if (error) throw translateError(error);
   cacheBump('stores');

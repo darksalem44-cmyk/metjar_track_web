@@ -7,7 +7,7 @@ export function downloadTextFile(
   mime: string = 'text/csv;charset=utf-8',
 ): void {
   if (typeof window === 'undefined') return;
-  const blob = new Blob([`\ufeff${content}`], { type: mime });
+  const blob = new Blob([content.startsWith('\ufeff') ? content : `\ufeff${content}`], { type: mime });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

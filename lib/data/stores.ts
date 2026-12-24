@@ -1,12 +1,11 @@
 ﻿import { supabase } from '@/lib/supabase';
-import type { Store, Profile, CustomFields } from '@/lib/types';
+import type { Store, Profile, CustomFields, WeekDay } from '@/lib/types';
 import { translateError } from '@/lib/constants';
-import { resolvePage, type Row, type PageParams, type PageResult } from './base';
-import { cacheBump, cacheKey, cacheGet } from '@/lib/cache';
+import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
+import { normalizePhone } from '@/lib/format';
+import { COUNT_TTL_MS, fetchAllRows, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import { cacheBump, cachedCount, cacheKey } from '@/lib/cache';
 import { canDelete, canEdit } from '@/lib/permissions';
-
-/** مدة صلاحية عدّاد الإجمالي الكلي داخل التخزين المحلي قبل إعادة حسابه (60 ثانية). */
-const COUNT_TTL_MS = 60 * 1000;
 
 export interface StoreListParams extends PageParams {
   search?: string;
@@ -14,10 +13,14 @@ export interface StoreListParams extends PageParams {
 }
 
 /** الأعمدة التي يقرؤها mapStore — بدل سحب كل أعمدة الجدول في كل صفحة. */
-const STORE_SELECT =
+const STORE_COLUMNS =
   'id, name, category, phone, latitude, longitude, address, open_at, close_at, notes, is_branch, commercial_register, ' +
   'cover_image_urls, signage_image_url, created_by, created_at, updated_at, is_main_branch, shamcash_wallet_id, ' +
-  'shamcash_qr_image_url, paymera_wallet_id, paymera_qr_image_url, user_latitude, user_longitude, actual_distance, custom_fields';
+  'shamcash_qr_image_url, paymera_wallet_id, paymera_qr_image_url, user_latitude, user_longitude, actual_distance, custom_fields, ' +
+  'name_en, description, contact_name, logo_image_url, trendsy_category_ids, trendsy_market_id, closed_days';
+
+/** trendsy_missing عمود محسوب: للقراءة فقط، ولا يُطلب مع نتيجة الإدخال أو التعديل. */
+const STORE_SELECT = `${STORE_COLUMNS}, trendsy_missing`;
 
 function mapStore(row: Row): Store {
   return {
@@ -47,6 +50,14 @@ function mapStore(row: Row): Store {
     userLongitude: row.user_longitude ?? undefined,
     actualDistance: row.actual_distance ?? undefined,
     customFields: row.custom_fields ?? {},
+    nameEn: row.name_en ?? undefined,
+    description: row.description ?? undefined,
+    contactName: row.contact_name ?? undefined,
+    logoImageUrl: row.logo_image_url ?? undefined,
+    trendsyCategoryIds: row.trendsy_category_ids ?? [],
+    trendsyMarketId: row.trendsy_market_id ?? undefined,
+    closedDays: row.closed_days ?? [],
+    trendsyMissing: row.trendsy_missing ?? undefined,
   };
 }
 
@@ -56,7 +67,8 @@ export async function fetchStores(params: StoreListParams): Promise<PageResult<S
     .from('stores')
     .select(STORE_SELECT)
     .is('deleted_at', null)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .order('id');
 
   if (search?.trim()) {
     query = query.ilike('name', `%${search.trim()}%`);
@@ -71,32 +83,35 @@ export async function fetchStores(params: StoreListParams): Promise<PageResult<S
   return resolvePage((data ?? []).map(mapStore), page, pageSize);
 }
 
-/** عدد المتاجر الكلي (بعد فلاتر اختيارية). كاش قصير 60 ثانية لأن العدّاد لا يحتاج لحظية تامة. */
-export async function countAllStores(filter?: { search?: string; createdBy?: string }): Promise<number> {
-  const search = filter?.search ?? '';
-  const createdBy = filter?.createdBy ?? '';
-  const key = `count:${cacheKey('stores', `all:${createdBy ? `u:${createdBy}` : 'all'}:q:${search}`)}`;
-  const cached = cacheGet<{ at: number; value: number }>(key);
-  const now = Date.now();
-  if (cached && now - cached.at < COUNT_TTL_MS) return cached.value;
-  let query = supabase.from('stores').select('id', { count: 'exact', head: true }).is('deleted_at', null);
-  if (search.trim()) query = query.ilike('name', `%${search.trim()}%`);
-  if (createdBy.trim()) query = query.eq('created_by', createdBy);
-  const { count, error } = await query;
-  if (error) return cached?.value ?? 0;
-  const value = count ?? 0;
-  try {
-    localStorage.setItem(key, JSON.stringify({ at: now, value }));
-  } catch {
-    // التخزين ممتلئ أو غير متاح — تجاهل
-  }
-  return value;
+/** اسم كل متجر حي ومعرّفه، بلا حد للعدد: لقوائم اختيار المتجر. */
+export async function fetchStoreNames(filter: { createdBy?: string } = {}): Promise<{ id: string; name: string }[]> {
+  const rows = await fetchAllRows((from, to) => {
+    let query = supabase.from('stores').select('id, name').is('deleted_at', null);
+    if (filter.createdBy) query = query.eq('created_by', filter.createdBy);
+    return query.order('name').order('id').range(from, to);
+  });
+  return rows.map((r) => ({ id: r.id, name: r.name ?? '' }));
 }
 
+/** عدد المتاجر الكلي (بعد فلاتر اختيارية). كاش قصير 60 ثانية لأن العدّاد لا يحتاج لحظية تامة، ويرمي عند الفشل. */
+export async function countAllStores(filter: { search?: string; createdBy?: string } = {}): Promise<number> {
+  const search = filter.search?.trim() ?? '';
+  const createdBy = filter.createdBy?.trim() ?? '';
+  return cachedCount(cacheKey('stores', `count:u:${createdBy}:q:${search}`), COUNT_TTL_MS, async () => {
+    let query = supabase.from('stores').select('id', { count: 'exact', head: true }).is('deleted_at', null);
+    if (search) query = query.ilike('name', `%${search}%`);
+    if (createdBy) query = query.eq('created_by', createdBy);
+    const { count, error } = await query;
+    if (error) throw translateError(error);
+    return count ?? 0;
+  });
+}
+
+/** null = المتجر غير موجود أو محذوف. فشل الطلب يُرمى حتى لا يُعرض على أنه حذف. */
 export async function fetchStoreById(id: string): Promise<Store | null> {
-  const { data, error } = await supabase.from('stores').select(STORE_SELECT).eq('id', id).is('deleted_at', null).single();
-  if (error || !data) return null;
-  return mapStore(data);
+  const { data, error } = await supabase.from('stores').select(STORE_SELECT).eq('id', id).is('deleted_at', null).maybeSingle();
+  if (error) throw translateError(error);
+  return data ? mapStore(data) : null;
 }
 
 export interface StoreInput {
@@ -117,22 +132,32 @@ export interface StoreInput {
   paymeraWalletId?: string;
   paymeraQrImageUrl?: string;
   customFields: CustomFields;
+  /** موقع الموظف لحظة الإضافة: يُحفظ عند الإنشاء فقط ولا يغيّره أي تعديل. */
   userLatitude?: number;
   userLongitude?: number;
+  // حقول ترندسي: غير موجودة (undefined) = تبقى كما هي في القاعدة، وnull = تُفرَّغ
+  nameEn?: string | null;
+  description?: string | null;
+  contactName?: string | null;
+  logoImageUrl?: string | null;
+  trendsyCategoryIds?: string[];
+  /** null = خارج الأسواق. */
+  trendsyMarketId?: string | null;
+  closedDays?: WeekDay[];
 }
 
-export async function createStore(input: StoreInput, createdBy: string): Promise<Store> {
-  const row = {
+/** أعمدة المتجر للإدخال والتعديل معاً. */
+function toRow(input: StoreInput): Row {
+  return {
     name: input.name,
     category: input.category || null,
-    phone: input.phone || null,
+    phone: normalizePhone(input.phone ?? '') || null,
     address: input.address || null,
     latitude: input.latitude ?? null,
     longitude: input.longitude ?? null,
     open_at: input.openAt || null,
     close_at: input.closeAt || null,
     notes: input.notes || null,
-    is_branch: false,
     commercial_register: input.commercialRegister || null,
     cover_image_urls: input.coverImageUrls,
     signage_image_url: input.signageImageUrl || null,
@@ -140,43 +165,37 @@ export async function createStore(input: StoreInput, createdBy: string): Promise
     shamcash_qr_image_url: input.shamcashQrImageUrl || null,
     paymera_wallet_id: input.paymeraWalletId || null,
     paymera_qr_image_url: input.paymeraQrImageUrl || null,
-    custom_fields: input.customFields,
+    custom_fields: buildCustomFields(customFieldEntries(input.customFields), input.customFields),
+    ...(input.nameEn !== undefined && { name_en: input.nameEn || null }),
+    ...(input.description !== undefined && { description: input.description || null }),
+    ...(input.contactName !== undefined && { contact_name: input.contactName || null }),
+    ...(input.logoImageUrl !== undefined && { logo_image_url: input.logoImageUrl || null }),
+    ...(input.trendsyCategoryIds && { trendsy_category_ids: input.trendsyCategoryIds }),
+    ...(input.trendsyMarketId !== undefined && { trendsy_market_id: input.trendsyMarketId || null }),
+    ...(input.closedDays && { closed_days: input.closedDays }),
+  };
+}
+
+export async function createStore(input: StoreInput, createdBy: string): Promise<Store> {
+  const row = {
+    ...toRow(input),
+    is_branch: false,
     user_latitude: input.userLatitude ?? null,
     user_longitude: input.userLongitude ?? null,
     created_by: createdBy,
   };
-  const { data, error } = await supabase.from('stores').insert(row).select(STORE_SELECT).single();
+  const { data, error } = await supabase.from('stores').insert(row).select(STORE_COLUMNS).single();
   if (error) throw translateError(error);
   cacheBump('stores');
   return mapStore(data);
 }
 
 export async function updateStore(id: string, input: StoreInput): Promise<Store> {
-  const row = {
-    name: input.name,
-    category: input.category || null,
-    phone: input.phone || null,
-    address: input.address || null,
-    latitude: input.latitude ?? null,
-    longitude: input.longitude ?? null,
-    open_at: input.openAt || null,
-    close_at: input.closeAt || null,
-    notes: input.notes || null,
-    commercial_register: input.commercialRegister || null,
-    cover_image_urls: input.coverImageUrls,
-    signage_image_url: input.signageImageUrl || null,
-    shamcash_wallet_id: input.shamcashWalletId || null,
-    shamcash_qr_image_url: input.shamcashQrImageUrl || null,
-    paymera_wallet_id: input.paymeraWalletId || null,
-    paymera_qr_image_url: input.paymeraQrImageUrl || null,
-    custom_fields: input.customFields,
-    user_latitude: input.userLatitude ?? null,
-    user_longitude: input.userLongitude ?? null,
-    updated_at: new Date().toISOString(),
-  };
-  const { data, error } = await supabase.from('stores').update(row).eq('id', id).select(STORE_SELECT).single();
+  const row = { ...toRow(input), updated_at: new Date().toISOString() };
+  const { data, error } = await supabase.from('stores').update(row).eq('id', id).select(STORE_COLUMNS).single();
   if (error) throw translateError(error);
   cacheBump('stores');
+  cacheBump('products'); // تصنيفات المتجر جزء من جاهزية منتجاته
   return mapStore(data);
 }
 
@@ -187,6 +206,7 @@ export async function deleteStore(storeId: string, confirmationName: string): Pr
   });
   if (error) throw translateError(error);
   cacheBump('stores');
+  cacheBump('products');
 }
 
 export async function getCreatorNames(ids: string[]): Promise<Record<string, string>> {

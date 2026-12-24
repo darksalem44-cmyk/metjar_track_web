@@ -9,9 +9,11 @@
 
 const PREFIX = 'mt_page_cache_';
 const GEN_PREFIX = 'mt_cache_gen_';
-const VERSION = 'v1';
+// v2: المنتجات والمتاجر صارت تحمل حقول ترندسي — نسخ v1 المخزّنة لا تحملها
+const VERSION = 'v2';
 const MAX_AGE_MS = 24 * 60 * 60 * 1000; // نسخة أقدم من يوم تُتجاهل
 const MAX_ENTRIES = 80; // حد أقصى للإدخالات مع حذف الأقدم عند التجاوز
+const PERSIST_PREFIX = 'mt_persist_v1:';
 
 function safeStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -26,23 +28,36 @@ function fullKey(key: string): string {
   return `${PREFIX}${VERSION}:${key}`;
 }
 
-/** يقرأ نسخة مخزنة أو null إن لم توجد أو انتهت صلاحيتها. */
-export function cacheGet<T>(key: string): T | null {
-  const storage = safeStorage();
-  if (!storage) return null;
+export interface CacheEntry<T> {
+  /** وقت التخزين بالميلي ثانية. */
+  at: number;
+  data: T;
+}
+
+function readEntry<T>(storageKey: string): CacheEntry<T> | null {
   try {
-    const raw = storage.getItem(fullKey(key));
+    const raw = safeStorage()?.getItem(storageKey);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { at?: number; data?: T };
-    if (!parsed || typeof parsed.at !== 'number') return null;
-    if (Date.now() - parsed.at > MAX_AGE_MS) {
-      storage.removeItem(fullKey(key));
-      return null;
-    }
-    return (parsed.data ?? null) as T | null;
+    const parsed = JSON.parse(raw) as Partial<CacheEntry<T>> | null;
+    if (!parsed || typeof parsed.at !== 'number' || parsed.data === undefined || parsed.data === null) return null;
+    return { at: parsed.at, data: parsed.data };
   } catch {
     return null;
   }
+}
+
+/** يقرأ نسخة مخزنة مع وقت تخزينها، أو null إن لم توجد أو كانت أقدم من maxAge. */
+export function cacheRead<T>(key: string, maxAge: number = MAX_AGE_MS): CacheEntry<T> | null {
+  const entry = readEntry<T>(fullKey(key));
+  if (!entry) return null;
+  const age = Date.now() - entry.at;
+  if (age > MAX_AGE_MS) cacheRemove(key);
+  return age <= maxAge ? entry : null;
+}
+
+/** يقرأ نسخة مخزنة أو null إن لم توجد أو انتهت صلاحيتها. */
+export function cacheGet<T>(key: string): T | null {
+  return cacheRead<T>(key)?.data ?? null;
 }
 
 /** يخزّن نسخة مع طابع زمني، ويقلّم الإدخالات الأقدم عند تجاوز الحد. */
@@ -82,6 +97,43 @@ function pruneOldEntries(storage: Storage): void {
 
 export function cacheRemove(key: string): void {
   safeStorage()?.removeItem(fullKey(key));
+}
+
+/** نسخة دائمة لا تنتهي ولا تُقلَّم (المراجع)؛ من يقرؤها يقرّر متى تُحدَّث من وقت تخزينها. */
+export function persistentRead<T>(key: string): CacheEntry<T> | null {
+  return readEntry<T>(`${PERSIST_PREFIX}${key}`);
+}
+
+export function persistentWrite<T>(key: string, data: T): void {
+  try {
+    safeStorage()?.setItem(`${PERSIST_PREFIX}${key}`, JSON.stringify({ at: Date.now(), data }));
+  } catch {
+    // التخزين ممتلئ أو غير متاح — تبقى النسخة في الذاكرة
+  }
+}
+
+let legacyCountsRemoved = false;
+
+/** عدّادات نسخ أقدم كُتبت بلا بادئة، فلم يكن شيء يقرؤها ولا يحذفها. */
+function removeLegacyCounts(): void {
+  const storage = safeStorage();
+  if (!storage || legacyCountsRemoved) return;
+  legacyCountsRemoved = true;
+  try {
+    for (const key of Object.keys(storage)) if (key.startsWith('count:')) storage.removeItem(key);
+  } catch {
+    // تنظيف اختياري
+  }
+}
+
+/** عدّاد مخزّن لمدة قصيرة. فشل العدّ يُرمى: الصفر يعني «لا يوجد» لا «لا نعرف». */
+export async function cachedCount(key: string, ttlMs: number, count: () => Promise<number>): Promise<number> {
+  removeLegacyCounts();
+  const hit = cacheRead<number>(key, ttlMs);
+  if (hit) return hit.data;
+  const value = await count();
+  cacheSet(key, value);
+  return value;
 }
 
 /** يرفع جيل النطاق — كل مفاتيح النطاق المخزنة تصبح قديمة ولا تُعرض بعدها. */
