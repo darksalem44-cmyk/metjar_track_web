@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchAdminAlerts, fetchAdminAlertsResult, subscribeToAlerts } from '@/lib/notifications';
+import { fetchAdminAlertsResult, fetchWeeklyReports, subscribeToAlerts } from '@/lib/notifications';
 import { answer, argsOf, queries, resetSupabase, supabase } from './helpers/supabase';
 
 vi.mock('@/lib/supabase', () => import('./helpers/supabase'));
@@ -20,14 +20,14 @@ function productEvent(id: string, action: string, eventAt: string, price: number
   };
 }
 
-describe('fetchAdminAlerts', () => {
+describe('fetchAdminAlertsResult', () => {
   const edited = productEvent('ev2', 'updated', '2026-09-22T11:00:00', 2000);
   const added = productEvent('ev1', 'created', '2026-09-20T10:00:00', 1500);
 
   it('يبني التنبيه باسم الفاعل وتغيّر السعر من سجل المنتج', async () => {
     answer('activity_events', { data: [edited] }, { data: [added, edited] });
     answer('profiles', { data: [{ id: 'u1', full_name: 'أحمد', role: 'employee' }] });
-    const alerts = await fetchAdminAlerts({ days: 30, limit: 80 });
+    const { alerts } = await fetchAdminAlertsResult({ days: 30, limit: 80 });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
       id: 'ev2',
@@ -55,12 +55,57 @@ describe('fetchAdminAlerts', () => {
   it('الأسماء تعذّر جلبها: التنبيهات تبقى', async () => {
     answer('activity_events', { data: [added] });
     answer('profiles', { error: { message: 'boom' } });
-    expect((await fetchAdminAlerts()).map((alert) => alert.actorName)).toEqual(['مستخدم غير معروف']);
+    expect((await fetchAdminAlertsResult()).alerts.map((alert) => alert.actorName)).toEqual(['مستخدم غير معروف']);
   });
 
   it('فشل القراءة يرمي رسالة عربية', async () => {
     answer('activity_events', { error: { code: '42501', message: 'permission denied for table activity_events' } });
-    await expect(fetchAdminAlerts()).rejects.toBe('ليس لديك صلاحية لتنفيذ هذا الإجراء');
+    await expect(fetchAdminAlertsResult()).rejects.toBe('ليس لديك صلاحية لتنفيذ هذا الإجراء');
+  });
+
+  describe('سجل الأسعار', () => {
+    const edits = Array.from({ length: 100 }, (_, i) => ({ ...edited, id: `e${i}`, entity_id: `p${i}` }));
+    const historyOf = (i: number) => ({ data: [{ ...added, entity_id: `p${i}` }] });
+
+    it('يُقرأ من الأحدث، وبدفعات لا يتجاوز رابطها حد الخادم', async () => {
+      answer('activity_events', { data: edits }, historyOf(0), historyOf(99));
+      answer('profiles', { data: [] });
+      const { alerts } = await fetchAdminAlertsResult({ limit: 100 });
+      const history = queries.filter((query) => argsOf(query, 'in')?.[0] === 'entity_id');
+      expect(history.map((query) => (argsOf(query, 'in')?.[1] as string[]).length)).toEqual([80, 20]);
+      for (const query of history) {
+        expect(argsOf(query, 'order')).toEqual(['event_at', { ascending: false }]);
+      }
+      const changed = alerts.filter((alert) => alert.rule === 'product_price_changed');
+      expect(changed.map((alert) => alert.entityId)).toEqual(['p0', 'p99']);
+    });
+
+    it('تعذّر دفعة لا يُسقط مقارنة الباقي', async () => {
+      answer('activity_events', { data: edits }, { error: { message: 'boom' } }, historyOf(99));
+      answer('profiles', { data: [] });
+      const { alerts } = await fetchAdminAlertsResult({ limit: 100 });
+      expect(alerts).toHaveLength(100);
+      expect(alerts.filter((alert) => alert.rule === 'product_price_changed')).toHaveLength(1);
+    });
+  });
+});
+
+describe('fetchWeeklyReports', () => {
+  it('يقرأ التقارير المحفوظة', async () => {
+    answer('weekly_reports', { data: [{ id: 'r1', label: '20/09 – 26/09', total: 4, generated_at: '2026-09-27T05:00:00Z' }] });
+    expect(await fetchWeeklyReports()).toEqual([
+      expect.objectContaining({ id: 'r1', total: 4, critical: 0, html: '', generatedAt: '2026-09-27T05:00:00Z' }),
+    ]);
+  });
+
+  it.each(['PGRST205', '42P01'])('الجدول غير مُهيّأ (%s): لا تقارير', async (code) => {
+    answer('weekly_reports', { error: { code, message: 'missing table' } });
+    expect(await fetchWeeklyReports()).toEqual([]);
+  });
+
+  it('فشل الشبكة خطأ يُعرض لا قائمة فارغة', async () => {
+    answer('weekly_reports', { error: { code: '', message: 'TypeError: Failed to fetch' } });
+    await expect(fetchWeeklyReports()).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
   });
 });
 

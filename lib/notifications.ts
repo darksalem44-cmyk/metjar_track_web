@@ -1,8 +1,10 @@
 import { supabase } from '@/lib/supabase';
 import { translateError } from '@/lib/constants';
+import { csvRow } from '@/lib/export';
+import { formatPrice, localDate } from '@/lib/format';
 import { parseOptions } from '@/lib/trendsy/options';
 import type { ActivityAction, ActivityEntityType } from '@/lib/types';
-import { formatPrice } from '@/lib/utils';
+import { countText } from '@/lib/utils';
 import type { Row } from './data/base';
 import type { EventDetails } from '@/lib/types';
 import {
@@ -11,6 +13,7 @@ import {
   eventBriefDetail,
   eventName,
   eventPhrase,
+  eventsText,
   readEventDetails,
 } from './data/activities';
 
@@ -35,7 +38,7 @@ export interface AdminAlert {
   eventAt: string;
   /** القاعدة التي وقع تحتها الحدث — أساس تخصيص التنبيهات وكتمها */
   rule: AlertRuleKey;
-  /** جملة الحدث، مثل «حذف للمتجر «متجر الساعة»» */
+  /** جملة الحدث، مثل «حذف المتجر «متجر الساعة»» */
   title: string;
   /** ما تغيّر فعلياً، أو مقارنة السعر القديم/الجديد */
   detail: string;
@@ -70,15 +73,15 @@ export const alertRuleLabels: Record<AlertRuleKey, string> = {
   product_deleted: 'حذف منتج',
   product_price_changed: 'تغيّر سعر منتج',
   entity_updated: 'تعديل بيانات متجر أو فرع أو منتج',
-  entity_created: 'إضافة كيان جديد',
+  entity_created: 'إضافة متجر أو فرع أو منتج',
 };
 
 export const alertRuleDescriptions: Record<AlertRuleKey, string> = {
-  store_deleted: 'حذف متجر (حذف ناعم قابل للاستعادة من قاعدة البيانات)',
+  store_deleted: 'حذف متجر (تبقى بياناته محفوظة)',
   branch_deleted: 'حذف فرع من متجر',
-  product_deleted: 'حذف منتج — الحذف نهائي في قاعدة البيانات',
-  product_price_changed: 'تغيّر سعر منتج مقارنةً بلقطته السابقة',
-  entity_updated: 'أي تعديل آخر على بيانات كيان',
+  product_deleted: 'حذف منتج (لا يمكن استعادته)',
+  product_price_changed: 'تغيّر سعر منتج عمّا كان عليه',
+  entity_updated: 'أي تعديل آخر على متجر أو فرع أو منتج',
   entity_created: 'إضافة متجر أو فرع أو منتج جديد',
 };
 
@@ -259,7 +262,7 @@ export function muteUntil(hours: number | null, now: Date = new Date()): string 
 export const severityLabels: Record<AlertSeverity, string> = {
   critical: 'حرج',
   warning: 'تحذير',
-  info: 'معلوماتي',
+  info: 'للعلم',
 };
 
 export const severityTones: Record<AlertSeverity, 'error' | 'warning' | 'neutral'> = {
@@ -268,13 +271,8 @@ export const severityTones: Record<AlertSeverity, 'error' | 'warning' | 'neutral
   info: 'neutral',
 };
 
-/** ترتيب الأهمية: الحرج يتقدّم على التحذير فالمعلوماتي. */
+/** ترتيب الأهمية: الحرج يتقدّم على التحذير فما هو للعلم. */
 const severityRank: Record<AlertSeverity, number> = { critical: 2, warning: 1, info: 0 };
-
-/** الخطير والمهم هو ما يستحق عدّاد الجرس (الحذف وتغيّر السعر والتعديلات). */
-export function isUnreadWorthy(severity: AlertSeverity): boolean {
-  return severity !== 'info';
-}
 
 // ─────────────── وصف التنبيه للإشعار اللحظي ───────────────
 
@@ -286,24 +284,16 @@ export interface AlertNotificationCopy {
   severity: AlertSeverity;
 }
 
-function countLabel(count: number): string {
-  if (count === 1) return 'تنبيه واحد';
-  if (count === 2) return 'تنبيهان';
-  if (count <= 10) return `${count} تنبيهات`;
-  return `${count} تنبيهاً`;
-}
-
 /**
  * يبني نص إشعار النظام من التنبيهات الواردة حديثاً.
  * حدث واحد ⇒ تفاصيله كاملة، وعدة أحداث ⇒ ملخّص مع ذكر الأهم.
- * دالة خالصة بلا اعتماد على المتصفح — قابلة للفحص في __smoke__.mjs.
  */
 export function describeAlerts(alerts: AdminAlert[], maxBody = 180): AlertNotificationCopy {
   if (alerts.length === 0) {
     return { title: 'متجر تراك', body: 'لا توجد تنبيهات جديدة', tag: 'mt-alerts', severity: 'info' };
   }
 
-  // الأهم أولاً: الحرج ثم التحذير ثم المعلوماتي
+  // الأهم أولاً: الحرج ثم التحذير ثم ما هو للعلم
   const ordered = [...alerts].sort((a, b) => severityRank[b.severity] - severityRank[a.severity]);
   const top = ordered[0];
   const first = top.title || top.entityName;
@@ -320,7 +310,8 @@ export function describeAlerts(alerts: AdminAlert[], maxBody = 180): AlertNotifi
 
   const critical = alerts.filter((a) => a.severity === 'critical').length;
   const title = critical > 0 ? `تنبيهات جديدة — ${critical} حرج` : 'تنبيهات جديدة';
-  const body = [countLabel(alerts.length), first].filter(Boolean).join(' • ');
+  const count = countText(alerts.length, 'تنبيه واحد', 'تنبيهان', 'تنبيهات', 'تنبيهاً', 'تنبيه');
+  const body = [count, first].filter(Boolean).join(' • ');
   return {
     title,
     body: body.slice(0, maxBody),
@@ -350,7 +341,7 @@ export function topSeverity(alerts: AdminAlert[]): AlertSeverity {
 // ─────────────── قواعد التصنيف (دوال خالصة قابلة للفحص) ───────────────
 
 /**
- * درجة خطورة الحدث: الحذف وتغيّر السعر حرج، أي تعديل تحذير، والإضافة معلوماتية.
+ * درجة خطورة الحدث: الحذف وتغيّر السعر حرج، أي تعديل تحذير، والإضافة للعلم.
  */
 export function alertSeverity(action: ActivityAction, priceChanged: boolean): AlertSeverity {
   if (action === 'deleted') return 'critical';
@@ -403,7 +394,7 @@ function priceChangeText(previous: PriceSnapshot, from: number, current: PriceSn
 function priceChange(previous: PriceSnapshot, current: PriceSnapshot): string | null {
   if (previous.optionPrices.size === 0 && current.optionPrices.size === 0) {
     if (current.price !== previous.price) return priceChangeText(previous, previous.price, current, current.price);
-    return current.capacities === previous.capacities ? null : 'تغيّرت أسعار السعات الإضافية';
+    return current.capacities === previous.capacities ? null : 'تغيّرت أسعار الأصناف';
   }
 
   // الحفظ الأول بالنموذج الجديد ينقل السعر والسعات إلى أصناف بالأسعار نفسها، وعمود السعر
@@ -427,13 +418,13 @@ interface EventLike {
   event_at: string;
 }
 
+export type PriceHistoryRow = { entity_id?: string | null; event_at: string; details?: EventDetails };
+
 /**
  * يحدّد لكل حدث «السعر السابق» لنفس المنتج من اللقطة السابقة مباشرة.
  * اللقطة الكاملة في details لا تقول أي حقل تغيّر، لذا المقارنة بين لقطتين متتاليتين
  * هي الطريقة الدقيقة المتاحة بلا أي تغيير على قاعدة البيانات.
  */
-export type PriceHistoryRow = { entity_id?: string | null; event_at: string; details?: EventDetails };
-
 export function previousPricesByEvent(
   current: EventLike[],
   history: PriceHistoryRow[],
@@ -447,19 +438,15 @@ export function previousPricesByEvent(
     list.push({ eventAt: row.event_at, snapshot });
     byEntity.set(row.entity_id, list);
   }
-  for (const list of byEntity.values()) list.sort((a, b) => a.eventAt.localeCompare(b.eventAt));
 
   const result: Record<string, PriceSnapshot | undefined> = {};
   for (const row of current) {
     if (!row.entity_id) continue;
-    const list = byEntity.get(row.entity_id);
-    if (!list) continue;
-    let previous: PriceSnapshot | undefined;
-    for (const { eventAt, snapshot } of list) {
-      if (eventAt < row.event_at) previous = snapshot;
-      else break;
+    let previous: { eventAt: string; snapshot: PriceSnapshot } | undefined;
+    for (const item of byEntity.get(row.entity_id) ?? []) {
+      if (item.eventAt < row.event_at && (!previous || item.eventAt > previous.eventAt)) previous = item;
     }
-    if (previous) result[row.id] = previous;
+    if (previous) result[row.id] = previous.snapshot;
   }
   return result;
 }
@@ -537,6 +524,43 @@ export interface FetchAlertsOptions {
 
 /** أوسع نافذة بحث عن اللقطة السابقة لمنتج، لتبقى مقارنة السعر دقيقة. */
 const PRICE_HISTORY_DAYS = 180;
+const HISTORY_ROWS = 1000;
+/** المعرّفات تُكتب في رابط الطلب، فتُقسَّم دفعات تبقيه ضمن حدود الخادم. */
+const IDS_PER_REQUEST = 80;
+
+function chunkIds(ids: Iterable<string>): string[][] {
+  const all = [...new Set(ids)];
+  return Array.from({ length: Math.ceil(all.length / IDS_PER_REQUEST) }, (_, i) =>
+    all.slice(i * IDS_PER_REQUEST, (i + 1) * IDS_PER_REQUEST),
+  );
+}
+
+/** أسماء الفاعلين. التنبيهات تُعرض حتى لو تعذّر جلب بعضها. */
+async function fetchActors(ids: Iterable<string>): Promise<Map<string, AlertActor>> {
+  const pages = await Promise.all(
+    chunkIds(ids).map((chunk) => supabase.from('profiles').select('id, full_name, role').in('id', chunk)),
+  );
+  const people = pages.flatMap(({ data }) => (data ?? []) as Row[]);
+  return new Map(people.map((p) => [p.id, { fullName: p.full_name ?? '', role: p.role ?? undefined }]));
+}
+
+/** لقطات المنتجات منذ since. ما تعذّر جلبه يبقى تعديلاً عادياً بدل أن تفشل القائمة. */
+async function fetchProductHistory(productIds: Iterable<string>, since: Date): Promise<PriceHistoryRow[]> {
+  const pages = await Promise.all(
+    chunkIds(productIds).map((chunk) =>
+      supabase
+        .from('activity_events')
+        .select('entity_id, event_at, details')
+        .eq('entity_type', 'product')
+        .in('entity_id', chunk)
+        .gte('event_at', since.toISOString())
+        // الأحدث أولاً: عند بلوغ السقف تسقط اللقطات الأبعد عن الأحداث
+        .order('event_at', { ascending: false })
+        .limit(HISTORY_ROWS),
+    ),
+  );
+  return pages.flatMap(({ data }) => (data ?? []) as PriceHistoryRow[]);
+}
 
 export interface AlertsFetchResult {
   alerts: AdminAlert[];
@@ -561,64 +585,20 @@ export async function fetchAdminAlertsResult(opts: FetchAlertsOptions = {}): Pro
   const truncated = fetched.length > limit;
   const rows = truncated ? fetched.slice(0, limit) : fetched;
 
-  let actors = new Map<string, AlertActor>();
-  const actorIds = [...new Set(rows.map((r) => r.actor_id).filter((id): id is string => !!id))];
-  if (actorIds.length > 0) {
-    try {
-      const { data: people } = await supabase
-        .from('profiles')
-        .select('id, full_name, role')
-        .in('id', actorIds);
-      actors = new Map(
-        ((people ?? []) as { id: string; full_name: string | null; role: string | null }[]).map((p) => [
-          p.id,
-          { fullName: p.full_name ?? '', role: p.role ?? undefined },
-        ]),
-      );
-    } catch {
-      // التنبيهات تعمل حتى لو تعذّر جلب الأسماء
-    }
-  }
+  const actorIds = rows.flatMap((r) => r.actor_id ?? []);
+  const productIds = rows
+    .filter((r) => r.entity_type === 'product' && r.event_action === 'updated')
+    .flatMap((r) => r.entity_id ?? []);
+  const historySince = new Date(since.getTime() - PRICE_HISTORY_DAYS * 24 * 60 * 60 * 1000);
+  const [actors, history] = await Promise.all([
+    fetchActors(actorIds),
+    fetchProductHistory(productIds, historySince),
+  ]);
 
-  const productIds = [
-    ...new Set(
-      rows
-        .filter((r) => r.entity_type === 'product' && r.event_action === 'updated' && r.entity_id)
-        .map((r) => r.entity_id as string),
-    ),
-  ];
-
-  let previousPrices: Record<string, PriceSnapshot | undefined> = {};
-  if (productIds.length > 0) {
-    const historySince = new Date(since.getTime() - PRICE_HISTORY_DAYS * 24 * 60 * 60 * 1000);
-    const { data: history, error: historyError } = await supabase
-      .from('activity_events')
-      .select('entity_id, event_at, details')
-      .eq('entity_type', 'product')
-      .in('entity_id', productIds)
-      .gte('event_at', historySince.toISOString())
-      .order('event_at', { ascending: true })
-      .limit(1000);
-    if (!historyError) {
-      previousPrices = previousPricesByEvent(rows, (history ?? []) as PriceHistoryRow[]);
-    }
-  }
-
-  return { alerts: buildAlerts(rows, { actors, previousPrices }), truncated };
-}
-
-export async function fetchAdminAlerts(opts: FetchAlertsOptions = {}): Promise<AdminAlert[]> {
-  return (await fetchAdminAlertsResult(opts)).alerts;
+  return { alerts: buildAlerts(rows, { actors, previousPrices: previousPricesByEvent(rows, history) }), truncated };
 }
 
 // ─────────────── تصدير وطباعة التقرير ───────────────
-
-function csvCell(value: unknown): string {
-  let text = value === null || value === undefined ? '' : String(value);
-  // حماية من تنفيذ صيغ عند فتح الملف في Excel
-  if (/^[=+\-@\t]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
 
 function timeLabel(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -630,7 +610,7 @@ export function alertsToCsv(alerts: AdminAlert[]): string {
     'الأسبوع',
     'التاريخ',
     'الوقت',
-    'التصنيف',
+    'درجة الأهمية',
     'الإجراء',
     'النوع',
     'الاسم',
@@ -642,7 +622,7 @@ export function alertsToCsv(alerts: AdminAlert[]): string {
   const rows = alerts.map((alert) => {
     const date = new Date(alert.eventAt);
     const detail = [alert.detail, ...(alert.extraDetails ?? [])].filter(Boolean).join(' • ');
-    return [
+    return csvRow([
       weekLabelFor(date),
       `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`,
       timeLabel(date),
@@ -653,12 +633,10 @@ export function alertsToCsv(alerts: AdminAlert[]): string {
       alert.actorNames?.length ? alert.actorNames.join('، ') : alert.actorName,
       alert.actorRole ? (roleLabels[alert.actorRole] ?? alert.actorRole) : '',
       detail,
-    ]
-      .map(csvCell)
-      .join(',');
+    ]);
   });
 
-  return [header.map(csvCell).join(','), ...rows].join('\r\n');
+  return [csvRow(header), ...rows].join('\r\n');
 }
 
 function escapeHtml(value: unknown): string {
@@ -671,8 +649,7 @@ function escapeHtml(value: unknown): string {
 
 /** اسم ملف آمن بالتاريخ (بون Latin لتفادي مشاكل الترميز في التنزيل). */
 export function archiveFileName(extension: string, now: Date = new Date()): string {
-  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  return `metjar-track-alerts-${stamp}.${extension}`;
+  return `metjar-track-alerts-${localDate(now)}.${extension}`;
 }
 
 const severityColors: Record<AlertSeverity, string> = {
@@ -724,13 +701,13 @@ export function buildArchiveReportHtml(
         <section>
           <h2>الأسبوع ${escapeHtml(week.label)}</h2>
           <p class="stats">
-            ${week.total} حدثاً • حرج ${week.critical} • تحذير ${week.warning} • معلوماتي ${week.info}
-            ${week.entityCount ? ` • ${week.entityCount} كياناً متأثراً` : ''}
+            ${eventsText(week.total)} • حرج ${week.critical} • تحذير ${week.warning} • للعلم ${week.info}
+            ${week.entityCount ? ` • العناصر المتأثرة: ${week.entityCount}` : ''}
             ${week.topActors.length ? ` • الأكثر نشاطاً: ${escapeHtml(week.topActors.map((a) => `${a.name} (${a.count})`).join(', '))}` : ''}
           </p>
           <table>
             <thead>
-              <tr><th>الوقت</th><th>التصنيف</th><th>الحدث</th><th>التفصيل</th><th>المستخدم</th></tr>
+              <tr><th>الوقت</th><th>درجة الأهمية</th><th>الحدث</th><th>التفصيل</th><th>المستخدم</th></tr>
             </thead>
             <tbody>${rows}</tbody>
           </table>
@@ -767,13 +744,13 @@ export function buildArchiveReportHtml(
 <body>
   <header>
     <h1>${escapeHtml(title)}</h1>
-    <p>متجر تراك • آخر ${weeks.length} أسابيع • أُنشئ في ${escapeHtml(`${generatedAt.getFullYear()}/${generatedAt.getMonth() + 1}/${generatedAt.getDate()} ${timeLabel(generatedAt)}`)}</p>
+    <p>متجر تراك${weeks.length > 1 ? ` • آخر ${weeks.length} أسابيع` : ''} • أُنشئ في ${escapeHtml(`${generatedAt.getFullYear()}/${generatedAt.getMonth() + 1}/${generatedAt.getDate()} ${timeLabel(generatedAt)}`)}</p>
   </header>
   <div class="summary">
     <span>إجمالي الأحداث: ${totals.total}</span>
     <span>حرج: ${totals.critical}</span>
     <span>تحذير: ${totals.warning}</span>
-    <span>معلوماتي: ${totals.info}</span>
+    <span>للعلم: ${totals.info}</span>
   </div>
   ${weekSections || '<p>لا توجد أحداث في الفترة المحددة.</p>'}
   <footer>هذا التقرير مُشتق من سجل النشاطات (activity_events) ولا يُعدّل فيه.</footer>
@@ -781,29 +758,15 @@ export function buildArchiveReportHtml(
 </html>`;
 }
 
-let channelSequence = 0;
-
-/**
- * يشترك في إضافة صفوف جديدة إلى activity_events.
- * اسم قناة فريد لكل اشتراك لتفادي خطأ supabase عند إعادة الاشتراك (StrictMode).
- * ملاحظة: يتطلب أن يكون الجدول مضافاً إلى منشور realtime في Supabase،
- * وإلا فلن يصل أي حدث (تُبقى الفترة الاحتياطية للتحقق الدوري في الواجهة).
- */
 // ─────────────── دمج الأحداث المتقاربة ───────────────
 
 /** المدة التي تُدمج خلالها تعديلات نفس الكيان في تنبيه واحد. */
-export const ALERT_GROUP_WINDOW_MINUTES = 60;
-
-function updatesCountLabel(count: number): string {
-  if (count === 2) return 'تعديلان';
-  if (count <= 10) return `${count} تعديلات`;
-  return `${count} تعديلاً`;
-}
+const ALERT_GROUP_WINDOW_MINUTES = 60;
 
 /**
  * يدمج تعديلات نفس الكيان المتقاربة زمنياً في تنبيه واحد مع ملخص،
  * فيتحوّل عشرون تعديلاً على منتج واحد خلال ساعة إلى سطر واحد قابل للقراءة.
- * الحذف والإضافة لا يُدمان أبداً — كل حذف حدث مستقل يستحق تنبيهاً خاصاً.
+ * alerts من الأحدث إلى الأقدم. الحذف والإضافة لا يُدمجان أبداً — كل حذف حدث مستقل يستحق تنبيهاً خاصاً.
  */
 export function groupNearbyAlerts(
   alerts: AdminAlert[],
@@ -811,16 +774,9 @@ export function groupNearbyAlerts(
 ): AdminAlert[] {
   const windowMs = (opts.windowMinutes ?? ALERT_GROUP_WINDOW_MINUTES) * 60 * 1000;
   const groups: AdminAlert[] = [];
-  const positions = new Map<string, number>();
-  // أقدم وقت في كل مجموعة: نمدّد المجموعة ما دامت كل خطوة قريبة من سابقتها،
-  // فلا تُدمج تعديلات كثيرة متباعدة يجمعها كيان واحد (مثل تعديلات على مدار يوم كامل).
-  const oldestInGroup: number[] = [];
-
-  const startGroup = (alert: AdminAlert) => {
-    positions.set(`${alert.entityType}:${alert.entityId}`, groups.length);
-    oldestInGroup.push(Date.parse(alert.eventAt));
-    groups.push(alert);
-  };
+  // آخر مجموعة لكل كيان: موضعها ووقت أقدم حدث فيها. نمدّد المجموعة ما دامت كل خطوة قريبة من
+  // سابقتها، فلا تُدمج تعديلات كثيرة متباعدة يجمعها كيان واحد (مثل تعديلات على مدار يوم كامل).
+  const latest = new Map<string, { position: number; oldest: number }>();
 
   for (const alert of alerts) {
     if (alert.action !== 'updated' || !alert.entityId) {
@@ -828,15 +784,17 @@ export function groupNearbyAlerts(
       continue;
     }
 
-    const position = positions.get(`${alert.entityType}:${alert.entityId}`);
-    if (position === undefined || oldestInGroup[position] - Date.parse(alert.eventAt) > windowMs) {
-      startGroup(alert);
+    const key = `${alert.entityType}:${alert.entityId}`;
+    const at = Date.parse(alert.eventAt);
+    const open = latest.get(key);
+    if (!open || open.oldest - at > windowMs) {
+      latest.set(key, { position: groups.length, oldest: at });
+      groups.push(alert);
       continue;
     }
 
-    const group = groups[position];
-    oldestInGroup[position] = Date.parse(alert.eventAt);
-
+    open.oldest = at;
+    const group = groups[open.position];
     const count = (group.count ?? 1) + 1;
     const actorNames = [...new Set([...(group.actorNames ?? [group.actorName]), alert.actorName])];
     // الأهم في المجموعة يحدّد تصنيفها وتفصيلها الأساسي (تغيّر السعر يتقدّم على تعديل الوصف)
@@ -847,11 +805,12 @@ export function groupNearbyAlerts(
       .filter((text, index, list) => !!text && text !== detail && list.indexOf(text) === index)
       .slice(0, 3);
 
-    groups[position] = {
+    const updates = countText(count, 'تعديل واحد', 'تعديلان', 'تعديلات', 'تعديلاً', 'تعديل');
+    groups[open.position] = {
       ...group,
       severity: promoted ? alert.severity : group.severity,
       detail,
-      title: `${updatesCountLabel(count)} على ${entityLabel(alert.entityType)}${name ? ` «${name}»` : ''}`,
+      title: `${updates} على ${entityLabel(alert.entityType)}${name ? ` «${name}»` : ''}`,
       count,
       extraDetails,
       actorNames,
@@ -885,14 +844,6 @@ function startOfDay(date: Date): Date {
   return copy;
 }
 
-/** مفتاح تاريخ محلي بصيغة YYYY-MM-DD (بدل toISOString الذي ينجرف إلى اليوم السابق خارج UTC). */
-function localDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 /** بداية الأسبوع (الأحد). */
 export function startOfWeek(date: Date): Date {
   const start = startOfDay(date);
@@ -924,7 +875,7 @@ export function buildWeeklyArchive(
     const start = new Date(currentWeekStart.getTime() - i * 7 * 24 * 60 * 60 * 1000);
     const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
     buckets.push({
-      key: localDateKey(start),
+      key: localDate(start),
       label: weekLabelFor(start),
       start: start.toISOString(),
       end: end.toISOString(),
@@ -1009,9 +960,12 @@ export interface WeeklyReport {
   generatedAt: string;
 }
 
+/** رموز «الجدول غير موجود» من PostgREST ومن Postgres. */
+const MISSING_TABLE_CODES = ['PGRST205', '42P01'];
+
 /**
  * يقرأ التقارير المحفوظة (المديرون فقط بحسب سياسة RLS).
- * إن لم يُهيأ الجدول بعد تُعاد قائمة فارغة بدل إظهار خطأ.
+ * إن لم يُهيأ الجدول بعد تُعاد قائمة فارغة، وأي فشل آخر خطأ يُعرض.
  */
 export async function fetchWeeklyReports(limit = 12): Promise<WeeklyReport[]> {
   const { data, error } = await supabase
@@ -1019,7 +973,10 @@ export async function fetchWeeklyReports(limit = 12): Promise<WeeklyReport[]> {
     .select('id, week_start, week_end, label, total, critical, warning, info, html, generated_at')
     .order('week_start', { ascending: false })
     .limit(limit);
-  if (error) return [];
+  if (error) {
+    if (MISSING_TABLE_CODES.includes(error.code)) return [];
+    throw translateError(error);
+  }
 
   return ((data ?? []) as Row[]).map((row) => ({
     id: row.id,
@@ -1037,6 +994,14 @@ export async function fetchWeeklyReports(limit = 12): Promise<WeeklyReport[]> {
 
 // ─────────────── التحديث اللحظي ───────────────
 
+let channelSequence = 0;
+
+/**
+ * يشترك في إضافة صفوف جديدة إلى activity_events.
+ * اسم قناة فريد لكل اشتراك لتفادي خطأ supabase عند إعادة الاشتراك (StrictMode).
+ * ملاحظة: يتطلب أن يكون الجدول مضافاً إلى منشور realtime في Supabase،
+ * وإلا فلن يصل أي حدث (تُبقى الفترة الاحتياطية للتحقق الدوري في الواجهة).
+ */
 export function subscribeToAlerts(onInsert: () => void): () => void {
   channelSequence += 1;
   let disposed = false;

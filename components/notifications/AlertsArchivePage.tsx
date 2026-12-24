@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Bell, CalendarRange, ChevronDown, FileSpreadsheet, MailCheck, Printer, Users } from 'lucide-react';
+import { LoadError } from '@/components/accounts/AccountParts';
+import { useLoad } from '@/components/accounts/useLoad';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import AlertRow from '@/components/notifications/AlertRow';
@@ -14,10 +16,13 @@ import {
   buildWeeklyArchive,
   fetchAdminAlertsResult,
   fetchWeeklyReports,
+  severityLabels,
   type AdminAlert,
+  type AlertsFetchResult,
   type WeeklyArchive,
   type WeeklyReport,
 } from '@/lib/notifications';
+import { eventsText } from '@/lib/data/activities';
 import { downloadTextFile, openPrintDocument } from '@/lib/export';
 import { cn, relativeTime } from '@/lib/utils';
 import { toast, toastError } from '@/lib/toast';
@@ -27,63 +32,56 @@ const ARCHIVE_WEEKS = 8;
 /** نافذة الجلب أوسع من عدد الأسابيع لضمان تغطية كامل الأسبوع الأقدم. */
 const ARCHIVE_DAYS = ARCHIVE_WEEKS * 7 + 7;
 
+const NO_ALERTS: AdminAlert[] = [];
+
+const reportsSeenKey = (userId: string) => `mt_reports_seen_${userId}`;
+
+/** وقت آخر عرض للتقارير على هذا الجهاز؛ ما أُنشئ بعده «جديد». */
+function readReportsSeenAt(userId: string): number {
+  try {
+    return Date.parse(window.localStorage.getItem(reportsSeenKey(userId)) ?? '') || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markReportsSeen(userId: string): void {
+  try {
+    window.localStorage.setItem(reportsSeenKey(userId), new Date().toISOString());
+  } catch {
+    // التخزين المحلي غير متاح — تبقى علامة «جديد» في الزيارة القادمة
+  }
+}
+
 export default function AlertsArchivePage() {
   const profile = useProfile();
   const router = useRouter();
   const { settings } = useAlerts();
   const isManager = profile.role === 'manager';
-  const [alerts, setAlerts] = useState<AdminAlert[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [loading, setLoading] = useState(isManager);
   const [grouping, setGrouping] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [reports, setReports] = useState<WeeklyReport[]>([]);
-  const [newReportIds, setNewReportIds] = useState<string[]>([]);
+  // الزيارة السابقة تُقرأ مرة، فإعادة المحاولة لا تُسقط علامة «جديد»
+  const [reportsSeenAt] = useState(() => readReportsSeenAt(profile.id));
 
-  useEffect(() => {
-    if (!isManager) return;
-    let disposed = false;
-    (async () => {
-      try {
-        const res = await fetchAdminAlertsResult({ days: ARCHIVE_DAYS, limit: 500 });
-        if (!disposed) {
-          setAlerts(res.alerts);
-          setTruncated(res.truncated);
-        }
-      } catch (e) {
-        if (!disposed) toastError(typeof e === 'string' ? e : 'تعذر تحميل الأرشيف');
-      } finally {
-        if (!disposed) setLoading(false);
-      }
-    })();
-    return () => {
-      disposed = true;
-    };
-  }, [isManager]);
-
-  // التقارير التي أنشأتها الدالة المجدولة (إن كان الجدول مُهيّأ)
-  useEffect(() => {
-    if (!isManager) return;
-    const frame = requestAnimationFrame(() => {
-      void fetchWeeklyReports().then((items) => {
-        setReports(items);
-        const seenKey = `mt_reports_seen_${profile.id}`;
-        let seenAt = 0;
-        try {
-          seenAt = Date.parse(window.localStorage.getItem(seenKey) ?? '') || 0;
-        } catch {
-          seenAt = 0;
-        }
-        setNewReportIds(items.filter((item) => Date.parse(item.generatedAt) > seenAt).map((item) => item.id));
-        try {
-          window.localStorage.setItem(seenKey, new Date().toISOString());
-        } catch {
-          // تجاهل
-        }
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isManager, profile.id]);
+  // الأحداث والتقارير قسمان مستقلان: تعذّر أحدهما لا يخفي الآخر
+  const archive = useLoad<AlertsFetchResult>(
+    'archive',
+    async (apply) => {
+      if (isManager) apply(await fetchAdminAlertsResult({ days: ARCHIVE_DAYS, limit: 500 }));
+    },
+    'تعذّر تحميل الأرشيف',
+  );
+  const reports = useLoad<WeeklyReport[]>(
+    'reports',
+    async (apply) => {
+      if (!isManager) return;
+      apply(await fetchWeeklyReports());
+      markReportsSeen(profile.id);
+    },
+    'تعذّر تحميل التقارير',
+  );
+  const alerts = archive.data?.alerts ?? NO_ALERTS;
+  const truncated = archive.data?.truncated ?? false;
 
   // نطبّق نفس قواعد التنبيهات والكتم حتى يكون الأرشيف والتقرير متطابقين مع ما يراه المدير
   const weeks = useMemo(
@@ -131,9 +129,13 @@ export default function AlertsArchivePage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="الأرشيف الأسبوعي"
-        subtitle={`ملخص آخر ${ARCHIVE_WEEKS} أسابيع • إجمالي ${alerts.length} حدثاً${
-          truncated ? ' • تُعرض الأحداث الأحدث فقط' : ''
-        }`}
+        subtitle={
+          archive.data
+            ? `ملخص آخر ${ARCHIVE_WEEKS} أسابيع • إجمالي ${eventsText(alerts.length)}${
+                truncated ? ' • تُعرض الأحداث الأحدث فقط' : ''
+              }`
+            : undefined
+        }
         onBack={() => router.pop()}
         action={
           <div className="flex items-center gap-2">
@@ -141,17 +143,18 @@ export default function AlertsArchivePage() {
               <Bell className="w-4 h-4" />
               التنبيهات الحية
             </Button>
+            {/* الملف سجل كامل، ولو أخفت القواعد أو الكتم كل الأحداث عن العرض وعن الطباعة */}
+            {alerts.length > 0 && (
+              <Button variant="outline" size="sm" onClick={exportAllCsv}>
+                <FileSpreadsheet className="w-4 h-4" />
+                CSV
+              </Button>
+            )}
             {weeks.some((week) => week.total > 0) && (
-              <>
-                <Button variant="outline" size="sm" onClick={exportAllCsv}>
-                  <FileSpreadsheet className="w-4 h-4" />
-                  CSV
-                </Button>
-                <Button variant="outline" size="sm" onClick={printAll}>
-                  <Printer className="w-4 h-4" />
-                  طباعة / PDF
-                </Button>
-              </>
+              <Button variant="outline" size="sm" onClick={printAll}>
+                <Printer className="w-4 h-4" />
+                طباعة / PDF
+              </Button>
             )}
           </div>
         }
@@ -164,10 +167,10 @@ export default function AlertsArchivePage() {
             يجعل قائمة كل أسبوع أقصر وأسهل للمراجعة
           </p>
         </div>
-        <Toggle checked={grouping} onChange={setGrouping} size="sm" />
+        <Toggle label="دمج الأحداث المتقاربة" checked={grouping} onChange={setGrouping} size="sm" />
       </div>
 
-      {reports.length > 0 && (
+      {(reports.error || !!reports.data?.length) && (
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-[13px] font-bold text-[var(--text)] flex items-center gap-1.5">
@@ -176,8 +179,16 @@ export default function AlertsArchivePage() {
             </h3>
             <span className="text-[10.5px] text-[var(--text-muted)]">تُنشأ كل أحد صباحاً</span>
           </div>
+          {reports.error && (
+            <p className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--error)]">
+              {reports.error}
+              <button type="button" onClick={reports.reload} className="font-semibold underline">
+                إعادة المحاولة
+              </button>
+            </p>
+          )}
           <div className="space-y-2">
-            {reports.map((report) => (
+            {reports.data?.map((report) => (
               <div
                 key={report.id}
                 className="card p-3.5 flex items-start gap-3"
@@ -190,13 +201,13 @@ export default function AlertsArchivePage() {
                     <p className="text-[13px] font-bold text-[var(--text)] flex-1">
                       تقرير أسبوع {report.label}
                     </p>
-                    {newReportIds.includes(report.id) && <Chip tone="error" label="جديد" />}
+                    {Date.parse(report.generatedAt) > reportsSeenAt && <Chip tone="error" label="جديد" />}
                   </div>
                   <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                    <Chip tone="neutral" label={`${report.total} حدثاً`} />
+                    <Chip tone="neutral" label={eventsText(report.total)} />
                     {report.critical > 0 && <Chip tone="error" label={`${report.critical} حرج`} />}
                     {report.warning > 0 && <Chip tone="warning" label={`${report.warning} تحذير`} />}
-                    {report.info > 0 && <Chip tone="neutral" label={`${report.info} معلوماتي`} />}
+                    {report.info > 0 && <Chip tone="neutral" label={`${report.info} ${severityLabels.info}`} />}
                   </div>
                   <p className="text-[10.5px] text-[var(--text-muted)] mt-1">
                     أُنشئ {relativeTime(report.generatedAt)}
@@ -219,8 +230,10 @@ export default function AlertsArchivePage() {
         </div>
       )}
 
-      {loading ? (
-        <CenteredSpinner label="جاري تحميل الأرشيف..." />
+      {archive.error ? (
+        <LoadError message={archive.error} onRetry={archive.reload} />
+      ) : archive.loading ? (
+        <CenteredSpinner label="جارٍ تحميل الأرشيف..." />
       ) : alerts.length === 0 ? (
         <EmptyState
           icon={<CalendarRange className="w-6 h-6" />}
@@ -231,7 +244,7 @@ export default function AlertsArchivePage() {
         <div className="space-y-2.5">
           {busiest && busiest.total > 0 && (
             <p className="text-[11px] text-[var(--text-secondary)] mb-1">
-              الأسبوع الأكثر نشاطاً: <span className="font-semibold text-[var(--text)]">{busiest.label}</span> بـ {busiest.total} حدثاً
+              الأسبوع الأكثر نشاطاً: <span className="font-semibold text-[var(--text)]">{busiest.label}</span> ({eventsText(busiest.total)})
             </p>
           )}
 
@@ -262,11 +275,11 @@ export default function AlertsArchivePage() {
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-bold text-[var(--text)]">{week.label}</p>
                     <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      <Chip tone="neutral" label={`${week.total} حدثاً`} />
+                      <Chip tone="neutral" label={eventsText(week.total)} />
                       {week.critical > 0 && <Chip tone="error" label={`${week.critical} حرج`} />}
                       {week.warning > 0 && <Chip tone="warning" label={`${week.warning} تحذير`} />}
-                      {week.info > 0 && <Chip tone="neutral" label={`${week.info} معلوماتي`} />}
-                      {week.entityCount > 0 && <Chip tone="primary" label={`${week.entityCount} كياناً`} />}
+                      {week.info > 0 && <Chip tone="neutral" label={`${week.info} ${severityLabels.info}`} />}
+                      {week.entityCount > 0 && <Chip tone="primary" label={`العناصر المتأثرة: ${week.entityCount}`} />}
                     </div>
                     {week.topActors.length > 0 && (
                       <p className="flex items-center gap-1 text-[10.5px] text-[var(--text-muted)] mt-1.5">
@@ -318,7 +331,7 @@ export default function AlertsArchivePage() {
                         ))}
                         {grouping && week.alerts.length !== rows.length && (
                           <p className="text-[10.5px] text-[var(--text-muted)] text-center pt-1">
-                            {week.alerts.length} حدثاً مدموجاً في {rows.length} تنبيهاً
+                            دُمجت الأحداث ({week.alerts.length}) في التنبيهات ({rows.length})
                           </p>
                         )}
                       </>

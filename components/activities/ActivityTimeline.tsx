@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
-import { getTimeline } from '@/lib/data/activities';
+import { eventsText, getTimeline } from '@/lib/data/activities';
 import { toastError } from '@/lib/toast';
 import type { ActivityAction, ActivityEntityType, ActivityEvent } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,7 @@ import { LoadError } from '@/components/accounts/AccountParts';
 import FilterPills from '@/components/accounts/FilterPills';
 import { useLoad } from '@/components/accounts/useLoad';
 import { EventRow } from './ActivityParts';
+import { dayLabel } from './period';
 import type { PeriodState } from './PeriodFilter';
 
 const PAGE = 20;
@@ -65,12 +66,13 @@ export default function ActivityTimeline({
   const { data: first, loading, error, reload } = useLoad<ActivityEvent[]>(
     [actorId, period.id, entity, action].join('|'),
     (apply) => fetchPage(0).then(apply),
-    'تعذر تحميل سجل النشاطات',
+    'تعذّر تحميل سجل النشاطات',
   );
   const [olderState, setOlder] = useState<OlderEvents | null>(null);
   const older = olderState?.first === first ? olderState : null;
   const events = [...(first ?? []), ...(older?.events ?? [])];
   const hasMore = older ? older.hasMore : first?.length === PAGE;
+  const filtered = entity !== 'all' || action !== 'all';
 
   const loadMore = async () => {
     if (!first) return;
@@ -84,7 +86,7 @@ export default function ActivityTimeline({
       settle({ events: [...pages.events, ...more], hasMore: more.length === PAGE, loading: false });
     } catch (e) {
       settle({ ...pages, loading: false });
-      toastError(typeof e === 'string' ? e : 'تعذر تحميل المزيد');
+      toastError(typeof e === 'string' ? e : 'تعذّر تحميل المزيد');
     }
   };
 
@@ -92,7 +94,9 @@ export default function ActivityTimeline({
     <section>
       <div className="flex items-center justify-between gap-2 mb-2">
         <h3 className="text-[13px] font-bold text-[var(--text)]">سجل النشاطات</h3>
-        <span className="text-[11px] text-[var(--text-muted)]">{events.length} حدثاً معروضاً • اضغط على الحدث لتفاصيله</span>
+        <span className="text-[11px] text-[var(--text-muted)]">
+          {!loading && !error && `المعروض: ${eventsText(events.length)} • `}اضغط على الحدث لتفاصيله
+        </span>
       </div>
       <div className="space-y-2 mb-3">
         <LabelledPills label="النوع" options={ENTITY_FILTERS} value={entity} onChange={setEntity} />
@@ -101,19 +105,29 @@ export default function ActivityTimeline({
 
       {error ? (
         <LoadError message={error} onRetry={reload} />
-      ) : loading && !first ? (
+      ) : loading && events.length === 0 ? (
         <CenteredSpinner />
       ) : events.length === 0 ? (
         <EmptyState
           icon={<CalendarDays className="w-6 h-6" />}
-          title="لا توجد نشاطات"
-          subtitle="لم يسجل المستخدم أي أحداث في هذه الفترة"
+          title={filtered ? 'لا نتائج مطابقة' : 'لا توجد نشاطات'}
+          subtitle={
+            filtered ? 'لا توجد أنشطة مطابقة للفلاتر المحددة' : 'لم يسجل المستخدم أي أحداث في هذه الفترة'
+          }
         />
       ) : (
         <div aria-busy={loading} className={cn('space-y-2 transition-opacity', loading && 'opacity-60')}>
-          {events.map((event) => (
-            <EventRow key={event.id} event={event} onOpen={onOpen} />
-          ))}
+          {events.map((event, i) => {
+            const day = dayLabel(event.eventAt);
+            return (
+              <Fragment key={event.id}>
+                {(i === 0 || day !== dayLabel(events[i - 1].eventAt)) && (
+                  <h4 className="pt-1.5 text-[12px] font-bold text-[var(--text-secondary)]">{day}</h4>
+                )}
+                <EventRow event={event} onOpen={onOpen} />
+              </Fragment>
+            );
+          })}
           {hasMore && (
             <div className="text-center pt-1">
               <Button variant="outline" size="sm" onClick={loadMore} loading={older?.loading} disabled={loading}>

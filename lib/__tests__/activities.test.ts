@@ -32,12 +32,12 @@ describe('eventName', () => {
 describe('eventPhrase', () => {
   it('تعديل', () => {
     expect(eventPhrase({ action: 'updated', entityType: 'store', details: { name: 'متجر النور' } })).toBe(
-      'تعديل للمتجر «متجر النور»',
+      'تعديل المتجر «متجر النور»',
     );
   });
 
   it('حذف بلا اسم', () => {
-    expect(eventPhrase({ action: 'deleted', entityType: 'product', details: {} })).toBe('حذف للمنتج');
+    expect(eventPhrase({ action: 'deleted', entityType: 'product', details: {} })).toBe('حذف المنتج');
   });
 });
 
@@ -47,7 +47,7 @@ describe('تفاصيل الحدث', () => {
   });
 
   it('eventDetailFields: كل الحقول المعبّأة بترتيب العرض', () => {
-    expect(eventDetailFields({ price: 2500, currency: 'SYP', name: 'كوكيز' })).toEqual([
+    expect(eventDetailFields({ price: 2500, currency: 'SYP', name: 'كوكيز' }, 'product')).toEqual([
       { label: 'الاسم', value: 'كوكيز' },
       { label: 'السعر', value: '2,500 ل.س' },
       { label: 'العملة', value: 'ل.س' },
@@ -55,7 +55,7 @@ describe('تفاصيل الحدث', () => {
   });
 
   it('eventDetailFields بلا شرطات: الحقول الفارغة لا تُعرض', () => {
-    expect(eventDetailFields({ name: 'كوكيز', category: null, description: '  ', variants: [] })).toEqual([
+    expect(eventDetailFields({ name: 'كوكيز', category: null, description: '  ', variants: [] }, 'product')).toEqual([
       { label: 'الاسم', value: 'كوكيز' },
     ]);
   });

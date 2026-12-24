@@ -1,5 +1,6 @@
 import { periodOptions } from '@/lib/constants';
 import type { PeriodKey } from '@/lib/types';
+import { localDate } from '@/lib/format';
 import { formatDateLocal, getPeriodRange } from '@/lib/utils';
 
 /** الفترات المشتركة مع الموبايل، و«الكل» في قائمة الحسابات. */
@@ -20,12 +21,6 @@ export interface DateRange {
 
 export const allPeriodOption: { value: ActivityPeriod; label: string } = { value: 'all', label: 'الكل' };
 
-/** تاريخ محلي بصيغة حقل date (toISOString ينجرف إلى اليوم السابق شرق غرينتش). */
-export function toDateInput(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 function localMidnight(value: string, addDays = 0): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + addDays) : null;
@@ -40,7 +35,7 @@ function customBounds({ customFrom, customTo }: PeriodSelection): [string, strin
 /** اختيار فترة. «مخصص» يبدأ بآخر 7 أيام كما يفتح منتقي التاريخ في الموبايل. */
 export function selectPeriod(current: PeriodSelection, key: ActivityPeriod, now: Date): PeriodSelection {
   if (key !== 'custom' || customBounds(current)) return { ...current, key };
-  return { key, customFrom: toDateInput(getPeriodRange('last7', now).from), customTo: toDateInput(now) };
+  return { key, customFrom: localDate(getPeriodRange('last7', now).from), customTo: localDate(now) };
 }
 
 export function resolvePeriod(selection: PeriodSelection, now: Date): DateRange {
@@ -50,6 +45,13 @@ export function resolvePeriod(selection: PeriodSelection, now: Date): DateRange 
   const from = bounds && localMidnight(bounds[0]);
   const to = bounds && localMidnight(bounds[1], 1);
   return from && to ? { from, to } : getPeriodRange('last7', now);
+}
+
+/** عنوان يوم في سجل النشاط: «اليوم» أو «أمس» أو تاريخه. */
+export function dayLabel(value: string, now: Date = new Date()): string {
+  const day = formatDateLocal(value);
+  if (day === formatDateLocal(now)) return 'اليوم';
+  return day === formatDateLocal(getPeriodRange('yesterday', now).from) ? 'أمس' : day;
 }
 
 /** يميّز الفترة في مفاتيح التحميل والكاش. */

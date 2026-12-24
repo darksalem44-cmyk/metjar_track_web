@@ -12,17 +12,20 @@ const option = (price: number | null) => ({ key: 'k', name: null, values: [], pr
 describe('لقطة الحدث', () => {
   it('المفاتيح التقنية وحقول ترندسي المخزّنة برموزها لا تُعرض', () => {
     expect(
-      eventDetailFields({
-        id: 'p1', store_id: 's1', name: 'كوكيز', actor_name: 'سارة', soft_delete: false, is_branch: false,
-        trendsy_category_id: 'c1', extra_category_ids: ['c2'], attributes: [{ code: 'brand', option_codes: ['zara'] }],
-        options: [option(10)], trendsy_market_id: 'm1', trendsy_category_ids: ['r1'], logo_image_url: 'stores/logo.png',
-      }),
+      eventDetailFields(
+        {
+          id: 'p1', store_id: 's1', name: 'كوكيز', actor_name: 'سارة', soft_delete: false, is_branch: false,
+          trendsy_category_id: 'c1', extra_category_ids: ['c2'], attributes: [{ code: 'brand', option_codes: ['zara'] }],
+          options: [option(10)], trendsy_market_id: 'm1', trendsy_category_ids: ['r1'], logo_image_url: 'stores/logo.png',
+        },
+        'product',
+      ),
     ).toEqual([{ label: 'الاسم', value: 'كوكيز' }]);
   });
 
   it('حقول المتجر الجديدة بأسمائها، وأيام العطلة بالعربية', () => {
     expect(
-      eventDetailFields({ name: 'النور', name_en: 'Al Noor', contact_name: 'عمر', closed_days: ['fri', 'sat'] }),
+      eventDetailFields({ name: 'النور', name_en: 'Al Noor', contact_name: 'عمر', closed_days: ['fri', 'sat'] }, 'store'),
     ).toEqual([
       { label: 'الاسم', value: 'النور' },
       { label: 'الاسم بالإنجليزي', value: 'Al Noor' },
@@ -33,14 +36,31 @@ describe('لقطة الحدث', () => {
 
   it('«ربط التصنيفات» الجماعي: القسم والتصنيف والعدد بأسمائها، بلا رمز العملية', () => {
     const bulk = { name: 'النور', is_main_branch: true, bulk_action: 'assign_trendsy_category', bulk_count: 12, bulk_target: 'الموضة / الأحذية' };
-    expect(eventDetailFields({ ...bulk, bulk_category: 'أحذية' })).toEqual([
+    expect(eventDetailFields({ ...bulk, bulk_category: 'أحذية' }, 'store')).toEqual([
       { label: 'الاسم', value: 'النور' },
       { label: 'قسم المنتج عند التاجر', value: 'أحذية' },
       { label: 'تصنيف ترندسي', value: 'الموضة / الأحذية' },
       { label: 'عدد المنتجات المربوطة', value: '12' },
     ]);
     // المنتجات بلا قسم تُربط بقسم فارغ
-    expect(eventDetailFields({ ...bulk, bulk_category: '' }).map((f) => f.label)).not.toContain('قسم المنتج عند التاجر');
+    expect(eventDetailFields({ ...bulk, bulk_category: '' }, 'store').map((f) => f.label)).not.toContain('قسم المنتج عند التاجر');
+  });
+
+  it('القسم والمحافظ بأسمائها في النماذج: قسم المنتج ليس تصنيف ترندسي', () => {
+    const details = { category: 'أحذية' };
+    expect(eventDetailFields(details, 'product')).toEqual([{ label: 'قسم المنتج عند التاجر', value: 'أحذية' }]);
+    expect(eventDetailFields(details, 'store')).toEqual([{ label: 'الفئة', value: 'أحذية' }]);
+    expect(eventBriefDetail(details, 'product')).toBe('قسم المنتج عند التاجر: أحذية');
+    expect(eventBriefDetail(details, 'branch')).toBe('الفئة: أحذية');
+    expect(eventDetailFields({ paymera_wallet_id: '12' }, 'branch')).toEqual([{ label: 'محفظة Paymera', value: '12' }]);
+  });
+
+  it('حقول المنتج بأسمائها في نموذجه', () => {
+    const labels = eventDetailFields(
+      { unit_value: 500, unit: 'g', price_options: [{ unit_value: 1, unit: 'kg', price: 900 }] },
+      'product',
+    ).map((field) => field.label);
+    expect(labels).toEqual(['الكمية في الوحدة', 'وحدة البيع', 'أسعار الأصناف الأخرى']);
   });
 
   it('السعر من الأصناف إن وُجدت، والصفر «بلا سعر»', () => {
@@ -81,7 +101,7 @@ describe('ملخصات الحسابات', () => {
     );
     await expect(
       getActorSummariesForActors([{ id: 'e', role: 'employee' }, { id: 'm', role: 'merchant' }], range),
-    ).rejects.toBe('تعذّر الاتصال بالخادم');
+    ).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
   });
 
   it('الدالة فارغة: تُحسب الأعداد من الأحداث نفسها', async () => {
@@ -96,18 +116,19 @@ describe('ملخصات الحسابات', () => {
     expect(e).toMatchObject({ total: 2, created: 1, deleted: 1, stores: 1, products: 1, branches: 0 });
   });
 
-  it('getActorDaily: صفوف اليوم الواحد تُجمع في عمود واحد', async () => {
+  it('getActorDaily: صفوف اليوم الواحد تُجمع في عمود واحد، ومعها أعداد المتاجر والفروع والمنتجات', async () => {
     supabase.rpc.mockResolvedValue({
       data: [
         { activity_day: '2026-09-02', entity_type: 'store', event_action: 'created', activity_count: 2 },
         { activity_day: '2026-09-01', entity_type: 'product', event_action: 'updated', activity_count: 1 },
         { activity_day: '2026-09-02', entity_type: 'product', event_action: 'deleted', activity_count: 3 },
+        { activity_day: '2026-09-02', entity_type: 'branch', event_action: 'created', activity_count: 1 },
       ],
       error: null,
     });
     expect(await getActorDaily({ actorId: 'e', ...range })).toEqual([
-      { day: '2026-09-01', created: 0, updated: 1, deleted: 0, total: 1 },
-      { day: '2026-09-02', created: 2, updated: 0, deleted: 3, total: 5 },
+      { day: '2026-09-01', created: 0, updated: 1, deleted: 0, total: 1, stores: 0, branches: 0, products: 1 },
+      { day: '2026-09-02', created: 3, updated: 0, deleted: 3, total: 6, stores: 2, branches: 1, products: 3 },
     ]);
   });
 });

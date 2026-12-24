@@ -37,7 +37,7 @@ function Row({
         <p className="text-[10.5px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">{hint}</p>
         {children}
       </div>
-      <Toggle size="sm" checked={checked} disabled={disabled} onChange={onChange} />
+      <Toggle label={title} size="sm" checked={checked} disabled={disabled} onChange={onChange} />
     </div>
   );
 }
@@ -104,7 +104,7 @@ export default function NotificationPrefsCard({ compact = false }: NotificationP
       primeSound();
       saveLive({ sound: true });
       // نغمة تجريبية تتأكد للمستخدم أن الصوت يعمل فعلاً قبل أن يخرج من الإعدادات
-      playAlertSound('info');
+      playAlertSound('warning');
     } else {
       saveLive({ sound: false });
     }

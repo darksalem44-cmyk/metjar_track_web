@@ -1,13 +1,8 @@
 import type { ActivityAction, ActivityEntityType } from '@/lib/types';
+import { csvRow } from '@/lib/export';
+import { localDate } from '@/lib/format';
 import { startOfWeek, weekLabelFor } from '@/lib/notifications';
-
-/** مفتاح تاريخ محلي بصيغة YYYY-MM-DD (بدل toISOString الذي ينجرف إلى اليوم السابق خارج UTC). */
-function localDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+import { countText } from '@/lib/utils';
 
 // ─────────────── سلسلة الاتجاه الأسبوعية ───────────────
 
@@ -53,7 +48,7 @@ export function buildActivityTrendSeries(
     const start = new Date(currentStart.getTime() - i * 7 * 24 * 60 * 60 * 1000);
     const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
     buckets.push({
-      key: localDateKey(start),
+      key: localDate(start),
       label: weekLabelFor(start),
       start: start.toISOString(),
       end: end.toISOString(),
@@ -115,15 +110,15 @@ export function weekDelta(point: TrendPoint, series: TrendPoint[]): number | nul
   return point.total - previous.total;
 }
 
-/** صياغة الفرق بالعربية مع اتجاهه: «+5 أحداث عن الأسبوع السابق» أو «ارتفاع/انخفاض» بحسب العدد. */
+/**
+ * صياغة الفرق: «زيادة 5 أحداث عن الأسبوع السابق».
+ * كلمة لا إشارة: «+5» تنقلب في السطر العربي إلى «5+»، ويفتحها Excel كصيغة.
+ */
 export function formatDelta(delta: number | null): string {
   if (delta === null) return '';
   if (delta === 0) return 'مطابق للأسبوع السابق';
-  const abs = Math.abs(delta);
-  if (abs === 1) return `${delta > 0 ? '+' : '−'}حدثاً واحداً عن الأسبوع السابق`;
-  if (abs === 2) return `${delta > 0 ? '+' : '−'}حدثان عن الأسبوع السابق`;
-  if (abs <= 10) return `${delta > 0 ? '+' : '−'}${abs} أحداث عن الأسبوع السابق`;
-  return `${delta > 0 ? '+' : '−'}${abs} حدثاً عن الأسبوع السابق`;
+  const count = countText(Math.abs(delta), 'حدث واحد', 'حدثين', 'أحداث', 'حدثاً', 'حدث');
+  return `${delta > 0 ? 'زيادة' : 'نقص'} ${count} عن الأسبوع السابق`;
 }
 
 /** عدد الأحداث حسب الإجراء. */
@@ -234,12 +229,6 @@ export function buildTopEntities(
 
 // ─────────────── تصدير CSV ───────────────
 
-function csvCell(value: unknown): string {
-  let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
 /** يبني CSV لجدول الأسابيع (صف لكل أسبوع بإحصاءاته وفرقه). */
 export function trendToCsv(series: TrendPoint[], tops: TopEntities): string {
   const header = [
@@ -250,17 +239,16 @@ export function trendToCsv(series: TrendPoint[], tops: TopEntities): string {
     'إضافات',
     'تعديلات',
     'حذف',
-    'الكيانات المتأثرة',
+    'العناصر المتأثرة',
     'الفاعلون',
     'الفرق عن السابق',
   ];
 
   const rows = series.map((point) => {
-    const delta = weekDelta(point, series);
     const startDate = new Date(point.start);
     const endDate = new Date(point.end);
     endDate.setDate(endDate.getDate() - 1);
-    return [
+    return csvRow([
       point.label,
       `${startDate.getFullYear()}/${startDate.getMonth() + 1}/${startDate.getDate()}`,
       `${endDate.getFullYear()}/${endDate.getMonth() + 1}/${endDate.getDate()}`,
@@ -270,29 +258,27 @@ export function trendToCsv(series: TrendPoint[], tops: TopEntities): string {
       point.deleted,
       point.entityCount,
       point.actorCount,
-      delta === null ? '' : formatDelta(delta),
-    ]
-      .map(csvCell)
-      .join(',');
+      formatDelta(weekDelta(point, series)),
+    ]);
   });
 
   const actorHeader = ['', '', '', '', 'أكثر الموظفين نشاطاً', '', '', '', '', ''];
   const actorRows = tops.actors.map((a) =>
-    ['', '', '', '', `${a.name} (${a.count})`, '', '', '', '', ''].map(csvCell).join(','),
+    csvRow(['', '', '', '', `${a.name} (${a.count})`, '', '', '', '', '']),
   );
-  const entityHeader = ['', '', '', '', 'أكثر الكيانات تغييراً', '', '', '', '', ''];
+  const entityHeader = ['', '', '', '', 'أكثر المتاجر والمنتجات تغييراً', '', '', '', '', ''];
   const entityRows = tops.entities.map((e) =>
-    ['', '', '', '', `${e.name} (${e.count})`, '', '', '', '', ''].map(csvCell).join(','),
+    csvRow(['', '', '', '', `${e.name} (${e.count})`, '', '', '', '', '']),
   );
 
   return [
-    header.map(csvCell).join(','),
+    csvRow(header),
     ...rows,
     '',
-    actorHeader.map(csvCell).join(','),
+    csvRow(actorHeader),
     ...actorRows,
     '',
-    entityHeader.map(csvCell).join(','),
+    csvRow(entityHeader),
     ...entityRows,
   ].join('\r\n');
 }

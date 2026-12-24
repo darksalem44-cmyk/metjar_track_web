@@ -10,15 +10,19 @@ import type {
   UserRole,
   WeekDay,
 } from '@/lib/types';
-import { currencyLabels, translateError, unitLabels } from '@/lib/constants';
+import { currencyLabels, translateError, unitLabels, walletNames, weekDayLabels } from '@/lib/constants';
 import { formatPrice, formatUnit } from '@/lib/format';
 import { formatProductPrice, parseOptions } from '@/lib/trendsy/options';
+import { countText } from '@/lib/utils';
 import type { Row } from './base';
 
 /** الدور المخزَّن فعلياً في activity_events.actor_role هو واحد من هذه القيم الثلاث فقط. */
 export function normalizeRole(value: string | null | undefined): UserRole {
   return value === 'merchant' || value === 'manager' ? value : 'employee';
 }
+
+/** «حدث واحد»، «3 أحداث»، «11 حدثاً»، «100 حدث». */
+export const eventsText = (n: number) => countText(n, 'حدث واحد', 'حدثان', 'أحداث', 'حدثاً', 'حدث');
 
 export function zeroSummary(actorId: string): ActorSummary {
   return {
@@ -74,7 +78,7 @@ function toIso(date: Date): string {
  * ملاحظة مهمة: p_actor_role يقبل قيمة دور حقيقية فقط (employee/merchant/manager)
  * ولا يقبل قيمة تجميعية مثل 'all' — تمرير 'all' يجعل الفلتر لا يطابق أي صف وترجع الدالة فارغة.
  */
-export async function getActorSummaries(opts: {
+async function getActorSummaries(opts: {
   actorIds: string[];
   actorRole: UserRole;
   from: Date;
@@ -186,12 +190,19 @@ export async function getActorSummariesForActors(
   }
 }
 
+/** يوم من نشاط الحساب: أحداثه حسب الإجراء وحسب ما وقعت عليه. */
+export interface ActorDay extends DailyPoint {
+  stores: number;
+  branches: number;
+  products: number;
+}
+
 export async function getActorDaily(opts: {
   actorId: string;
   from: Date;
   to: Date;
   timezone?: string;
-}): Promise<DailyPoint[]> {
+}): Promise<ActorDay[]> {
   const { data, error } = await supabase.rpc('get_activity_daily_actor', {
     p_actor_id: opts.actorId,
     p_from_ts: toIso(opts.from),
@@ -204,16 +215,19 @@ export async function getActorDaily(opts: {
   // الدالة ترجع صفاً لكل (يوم × نوع كيان × إجراء) بحقول
   // activity_day / entity_type / event_action / activity_count
   // — نجمعها حسب اليوم ليعمل مخطط الأعمدة الثلاثي.
-  const byDay = new Map<string, DailyPoint>();
+  const byDay = new Map<string, ActorDay>();
   for (const row of data as Row[]) {
     const day = String(row.activity_day ?? '').slice(0, 10);
     if (!day) continue;
-    const p = byDay.get(day) ?? { day, created: 0, updated: 0, deleted: 0, total: 0 };
+    const p = byDay.get(day) ?? { day, created: 0, updated: 0, deleted: 0, total: 0, stores: 0, branches: 0, products: 0 };
     const count = Number(row.activity_count ?? 0);
     const action = String(row.event_action ?? '');
     if (action === 'created') p.created += count;
     else if (action === 'updated') p.updated += count;
     else if (action === 'deleted') p.deleted += count;
+    if (row.entity_type === 'store') p.stores += count;
+    else if (row.entity_type === 'branch') p.branches += count;
+    else if (row.entity_type === 'product') p.products += count;
     p.total += count;
     byDay.set(day, p);
   }
@@ -322,11 +336,11 @@ const detailFieldLabels: Record<string, string> = {
   name_en: 'الاسم بالإنجليزي',
   price: 'السعر',
   currency: 'العملة',
-  unit_value: 'السعة',
-  unit: 'الوحدة',
+  unit_value: 'الكمية في الوحدة',
+  unit: 'وحدة البيع',
   variants: 'الأصناف',
-  price_options: 'السعات الإضافية',
-  category: 'التصنيف',
+  price_options: 'أسعار الأصناف الأخرى',
+  category: 'الفئة',
   description: 'الوصف',
   description_en: 'الوصف بالإنجليزي',
   contact_name: 'اسم الشخص المسؤول',
@@ -338,8 +352,8 @@ const detailFieldLabels: Record<string, string> = {
   close_at: 'يغلق',
   closed_days: 'أيام العطلة',
   notes: 'ملاحظات',
-  shamcash_wallet_id: 'محفظة شام كاش',
-  paymera_wallet_id: 'محفظة بايميرا',
+  shamcash_wallet_id: `محفظة ${walletNames.shamcash}`,
+  paymera_wallet_id: `محفظة ${walletNames.paymera}`,
   is_best_seller: 'الأكثر مبيعاً',
   is_active: 'مفعّل',
   latitude: 'خط العرض',
@@ -351,17 +365,9 @@ const detailFieldLabels: Record<string, string> = {
 };
 const knownDetailKeys = Object.keys(detailFieldLabels);
 
-const weekDayLabels: Record<WeekDay, string> = {
-  sat: 'السبت',
-  sun: 'الأحد',
-  mon: 'الاثنين',
-  tue: 'الثلاثاء',
-  wed: 'الأربعاء',
-  thu: 'الخميس',
-  fri: 'الجمعة',
-};
-
-function detailLabel(key: string): string {
+function detailLabel(key: string, entityType: ActivityEntityType): string {
+  // العمود نفسه «الفئة» للمتجر والفرع، و«التصنيف» في نموذج المنتج هو تصنيف ترندسي
+  if (key === 'category' && entityType === 'product') return detailFieldLabels.bulk_category;
   return detailFieldLabels[key] ?? key;
 }
 
@@ -418,18 +424,18 @@ export function eventBriefDetail(rawDetails: unknown, entityType: ActivityEntity
   const details = readEventDetails(rawDetails);
   for (const key of briefKeysByEntity[entityType] ?? []) {
     const value = formatDetailValue(key, details[key], details);
-    if (value !== '—') return `${detailLabel(key)}: ${value}`;
+    if (value !== '—') return `${detailLabel(key, entityType)}: ${value}`;
   }
 
   const fallbackKey = Object.keys(details).find(
     (k) => !hiddenDetailKeys.has(k) && formatDetailValue(k, details[k], details) !== '—',
   );
   if (!fallbackKey) return '';
-  return `${detailLabel(fallbackKey)}: ${formatDetailValue(fallbackKey, details[fallbackKey], details)}`;
+  return `${detailLabel(fallbackKey, entityType)}: ${formatDetailValue(fallbackKey, details[fallbackKey], details)}`;
 }
 
 /** كل الحقول المعروضة في ورقة «تفاصيل النشاط»، مرتّبة وتسمياتها عربية. */
-export function eventDetailFields(rawDetails: unknown): { label: string; value: string }[] {
+export function eventDetailFields(rawDetails: unknown, entityType: ActivityEntityType): { label: string; value: string }[] {
   const details = readEventDetails(rawDetails);
   const keys = Object.keys(details).filter((k) => !hiddenDetailKeys.has(k));
   const ordered = [
@@ -437,7 +443,7 @@ export function eventDetailFields(rawDetails: unknown): { label: string; value: 
     ...keys.filter((k) => !knownDetailKeys.includes(k)),
   ];
   return ordered
-    .map((key) => ({ label: detailLabel(key), value: formatDetailValue(key, details[key], details) }))
+    .map((key) => ({ label: detailLabel(key, entityType), value: formatDetailValue(key, details[key], details) }))
     .filter((field) => field.value !== '—');
 }
 
@@ -448,17 +454,7 @@ export function eventName(ev: { entityName?: string; details?: EventDetails }): 
   return String(readEventDetails(ev.details)['name'] ?? '').trim();
 }
 
-const entityTargetLabels: Record<ActivityEntityType, string> = {
-  store: 'للمتجر',
-  branch: 'للفرع',
-  product: 'للمنتج',
-};
-
-export function entityTargetLabel(entityType: ActivityEntityType): string {
-  return entityTargetLabels[entityType];
-}
-
-/** جملة الحدث الكاملة مثل «عدّل للمتجر «متجر الساعة»». */
+/** جملة الحدث الكاملة مثل «تعديل المتجر «متجر الساعة»». */
 export function eventPhrase(ev: {
   action: ActivityAction;
   entityType: ActivityEntityType;
@@ -466,7 +462,7 @@ export function eventPhrase(ev: {
   details?: EventDetails;
 }): string {
   const name = eventName(ev);
-  return `${actionLabel(ev.action)} ${entityTargetLabel(ev.entityType)}${name ? ` «${name}»` : ''}`;
+  return `${actionLabel(ev.action)} ${entityLabel(ev.entityType)}${name ? ` «${name}»` : ''}`;
 }
 
 export function entityLabel(entityType: ActivityEntityType): string {

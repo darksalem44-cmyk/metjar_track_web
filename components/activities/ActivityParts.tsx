@@ -1,6 +1,6 @@
 import { PenLine, PlusCircle, Trash2 } from 'lucide-react';
 import { Chip } from '@/components/ui/controls';
-import { actionLabel, entityTargetLabel, eventBriefDetail, eventName } from '@/lib/data/activities';
+import { actionLabel, entityLabel, eventBriefDetail, eventName } from '@/lib/data/activities';
 import type { ActionSums } from '@/lib/trends';
 import type { ActivityAction, ActivityEvent } from '@/lib/types';
 import { cn, relativeTime } from '@/lib/utils';
@@ -41,13 +41,13 @@ export function ActionTotals({
   );
 }
 
-/** الشارات المختصرة +إضافة ~تعديل ✕حذف. */
+/** الشارات المختصرة +إضافة ~تعديل ✕حذف. علامة الاتجاه تُبقي الإشارة قبل رقمها في النص العربي. */
 export function ActionCounts({ counts }: { counts: Record<ActivityAction, number> }) {
   return (
     <div className="flex items-center gap-1 flex-wrap">
-      <Chip tone="success" label={`+${counts.created}`} />
-      <Chip tone="primary" label={`~${counts.updated}`} />
-      {counts.deleted > 0 && <Chip tone="error" label={`✕${counts.deleted}`} />}
+      <Chip tone="success" label={`\u200e+${counts.created}`} />
+      <Chip tone="primary" label={`\u200e~${counts.updated}`} />
+      {counts.deleted > 0 && <Chip tone="error" label={`\u200e✕${counts.deleted}`} />}
     </div>
   );
 }
@@ -56,6 +56,7 @@ export function ActionCounts({ counts }: { counts: Record<ActivityAction, number
 export function EventRow({ event, onOpen }: { event: ActivityEvent; onOpen: (event: ActivityEvent) => void }) {
   const Icon = actionIcons[event.action] ?? PenLine;
   const brief = eventBriefDetail(event.details, event.entityType);
+  const name = eventName(event);
   return (
     <button
       type="button"
@@ -68,8 +69,8 @@ export function EventRow({ event, onOpen }: { event: ActivityEvent; onOpen: (eve
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-bold text-[var(--text)] break-words">
           {actionLabel(event.action)}{' '}
-          <span className="font-normal text-[var(--text-secondary)]">{entityTargetLabel(event.entityType)}</span>{' '}
-          «{eventName(event)}»
+          <span className="font-normal text-[var(--text-secondary)]">{entityLabel(event.entityType)}</span>
+          {name && ` «${name}»`}
         </span>
         {brief && <span className="block text-[11px] text-[var(--text-secondary)] mt-0.5 break-words">{brief}</span>}
         <span className="block text-[11px] text-[var(--text-muted)] mt-0.5">{relativeTime(event.eventAt)}</span>

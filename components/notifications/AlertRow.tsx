@@ -168,17 +168,17 @@ export default function AlertRow({ alert }: { alert: AdminAlert }) {
 
           {alert.entityId && (
             <MuteBlock
-              label={`كتم ${alert.entityName || 'هذا الكيان'}`}
+              label={`كتم ${alert.entityName || 'هذا العنصر'}`}
               onPick={(hours) => {
                 muteEntity(
                   {
                     id: alert.entityId as string,
-                    label: alert.entityName || 'كيان',
+                    label: alert.entityName || 'عنصر',
                     entityType: alert.entityType,
                   },
                   muteUntil(hours),
                 );
-                toast(`تم كتم تنبيهات «${alert.entityName || 'الكيان'}»`, 'success');
+                toast(`تم كتم تنبيهات «${alert.entityName || 'العنصر'}»`, 'success');
                 setMuteOpen(false);
               }}
             />

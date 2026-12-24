@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from '@/components/RouterContext';
 import { fetchAllAccounts } from '@/lib/data/accounts';
-import { getActorSummariesForActors, zeroSummary } from '@/lib/data/activities';
+import { eventsText, getActorSummariesForActors, zeroSummary } from '@/lib/data/activities';
 import { cacheKey, cachedLoad } from '@/lib/cache';
 import type { AccountFilter, ActorSummary, ActorWithProfile } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -22,9 +22,9 @@ import { TREND_WEEKS, useTrendEvents } from './useTrendEvents';
 
 const titles: Record<AccountScope, string> = {
   all: 'النشاطات',
-  merchants: 'أنشطة التجار',
-  employees: 'أنشطة الموظفين',
-  managers: 'أنشطة المديرين',
+  merchants: 'نشاطات التجار',
+  employees: 'نشاطات الموظفين',
+  managers: 'نشاطات المديرين',
 };
 
 const scopeFilters = [...scopeOptions, { value: 'managers' as const, label: 'المديرون' }];
@@ -34,7 +34,7 @@ interface ActivityBundle {
   summaries: Record<string, ActorSummary>;
 }
 
-/** type يأتي من بطاقتي «أنشطة التجار» و«أنشطة الموظفين»؛ غيابه يعرض كل الحسابات. */
+/** type يأتي من بطاقتي «نشاطات التجار» و«نشاطات الموظفين»؛ غيابه يعرض كل الحسابات. */
 export default function ActivitiesList({ type }: { type?: 'merchants' | 'employees' }) {
   // المفتاح يعيد المرشحات إلى دور البطاقة عند الانتقال بينها والشاشة مفتوحة
   return <AccountActivities key={type ?? 'all'} initialScope={type ?? 'all'} />;
@@ -58,7 +58,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
         },
         apply,
       ),
-    'تعذر تحميل النشاطات',
+    'تعذّر تحميل النشاطات',
   );
   // المخطط العام اختياري: فشله لا يمنع القائمة
   const trend = useTrendEvents().data;
@@ -85,7 +85,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
         <h1 className="text-[18px] font-bold text-[var(--text)]">{titles[scope]}</h1>
         <p className="text-[12px] text-[var(--text-secondary)]">
           {period.label}
-          {!loading && !error && ` • ${totals.total} حدثاً إجمالاً`}
+          {!loading && !error && ` • ${eventsText(totals.total)} إجمالاً`}
         </p>
       </div>
 
@@ -114,8 +114,8 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
           <ActivityWeeklyChart series={trendSeries} height={200} />
           <p className="flex items-center justify-center gap-1.5 text-[10.5px] text-[var(--text-muted)] mt-2">
             <Users className="w-3.5 h-3.5" />
-            {activeActors} مستخدماً نشطاً في آخر {TREND_WEEKS} أسابيع
-            {trend.truncated && ' • المخطط يحسب الأحدث 500 حدثاً فقط'}
+            المستخدمون النشطون في آخر {TREND_WEEKS} أسابيع: {activeActors}
+            {trend.truncated && ' • المخطط يحسب أحدث 500 حدث فقط'}
           </p>
         </div>
       )}
@@ -127,7 +127,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
       {error ? (
         <LoadError message={error} onRetry={reload} />
       ) : loading ? (
-        <CenteredSpinner label="جاري تحميل النشاطات..." />
+        <CenteredSpinner label="جارٍ تحميل النشاطات..." />
       ) : rows.length === 0 ? (
         <EmptyState
           icon={<BarChart3 className="w-6 h-6" />}

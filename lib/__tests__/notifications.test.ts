@@ -202,6 +202,36 @@ describe('groupNearbyAlerts', () => {
   });
 });
 
+describe('groupNearbyAlerts: نافذة الساعة تُحسب من وقت الكيان نفسه', () => {
+  const edit = (id: string, entityId: string, time: string) =>
+    alert({ id, action: 'updated', entityId, eventAt: `2026-09-22T${time}:00` });
+
+  it('حذف وإضافة قبل المجموعة لا يغيّران نافذتها', () => {
+    const groups = groupNearbyAlerts([
+      alert({ id: 'd1', action: 'deleted', entityId: 'x', eventAt: '2026-09-22T12:00:00' }),
+      alert({ id: 'c1', action: 'created', entityId: 'y', eventAt: '2026-09-22T11:55:00' }),
+      edit('e1', 's1', '11:30'),
+      edit('e2', 's1', '11:00'),
+      edit('e3', 's1', '10:30'),
+      edit('e4', 's1', '09:00'),
+    ]);
+    expect(groups.map((group) => [group.id, group.count ?? 1])).toEqual([['d1', 1], ['c1', 1], ['e1', 3], ['e4', 1]]);
+  });
+
+  it('مجموعتا كيانين متداخلتان لا تأخذ إحداهما وقت الأخرى', () => {
+    const groups = groupNearbyAlerts([
+      edit('a1', 's1', '12:00'),
+      alert({ id: 'd1', action: 'deleted', entityId: 'x', eventAt: '2026-09-22T11:59:00' }),
+      edit('b1', 's2', '09:00'),
+      edit('a2', 's1', '08:30'),
+      edit('b2', 's2', '07:45'),
+    ]);
+    expect(groups.map((group) => [group.id, group.count ?? 1])).toEqual([
+      ['a1', 1], ['d1', 1], ['b1', 1], ['a2', 1], ['b2', 1],
+    ]);
+  });
+});
+
 describe('describeAlerts', () => {
   it('حدث واحد: جملته عنواناً، والجسم التفصيل والفاعل', () => {
     const copy = describeAlerts([
@@ -260,7 +290,7 @@ describe('topSeverity', () => {
     );
   });
 
-  it('معلوماتي', () => {
+  it('للعلم', () => {
     expect(topSeverity([alert({ severity: 'info' })])).toBe('info');
   });
 
@@ -336,7 +366,7 @@ describe('التصدير', () => {
     const lines = alertsToCsv([alert()]).split('\r\n');
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^"الأسبوع","التاريخ","الوقت"/);
-    expect(lines[1]).toBe('"20/09 – 26/09","2026/9/22","09:00","معلوماتي","إضافة","المتجر","متجر","أحمد","موظف",""');
+    expect(lines[1]).toBe('"20/09 – 26/09","2026/9/22","09:00","للعلم","إضافة","المتجر","متجر","أحمد","موظف",""');
   });
 
   it('alertsToCsv حجب الحقن', () => {
@@ -376,7 +406,7 @@ describe('buildAlerts', () => {
     });
   }
 
-  it('إضافة متجر: معلوماتي بقاعدة الإضافة واسم الفاعل من الخريطة', () => {
+  it('إضافة متجر: للعلم بقاعدة الإضافة واسم الفاعل من الخريطة', () => {
     const actors = new Map([['u1', { fullName: 'أحمد', role: 'employee' }]]);
     expect(buildAlerts([eventRow()], { actors })).toEqual([
       {
@@ -393,7 +423,7 @@ describe('buildAlerts', () => {
         actorName: 'أحمد',
         actorRole: 'employee',
         eventAt: '2026-09-22T09:00:00',
-        title: 'إضافة للمتجر «متجر النور»',
+        title: 'إضافة المتجر «متجر النور»',
         detail: 'العنوان: دمشق',
       },
     ]);
@@ -434,6 +464,19 @@ describe('buildAlerts', () => {
       rule: 'product_price_changed',
       detail: 'تغيّر السعر من 1,500 ل.س إلى 2,000 ل.س',
     });
+  });
+
+  it('اللقطة السابقة: الأقرب قبل الحدث مهما كان ترتيب السجل وكسور الثواني', () => {
+    const current = cookieRow('ev-new', 'updated', '2026-09-22T11:00:01+00:00', 300);
+    const history = [
+      current,
+      cookieRow('h2', 'updated', '2026-09-22T11:00:00.5+00:00', 200),
+      cookieRow('h1', 'updated', '2026-09-22T11:00:00+00:00', 100),
+      cookieRow('later', 'updated', '2026-09-22T12:00:00+00:00', 900),
+    ];
+    for (const rows of [history, [...history].reverse()]) {
+      expect(previousPricesByEvent([current], rows)['ev-new']?.price).toBe(200);
+    }
   });
 
   it('نفس السعر: تعديل عادي بتحذير', () => {
@@ -502,7 +545,7 @@ describe('buildAlerts', () => {
     });
 
     it('السعات القديمة بلا أصناف كما كانت', () => {
-      expect(afterEdit(withCapacity(100, 180), withCapacity(100, 190))).toMatchObject(priceAlert('تغيّرت أسعار السعات الإضافية'));
+      expect(afterEdit(withCapacity(100, 180), withCapacity(100, 190))).toMatchObject(priceAlert('تغيّرت أسعار الأصناف'));
       expect(afterEdit(withCapacity(100, 180), withCapacity(100, 180))).toMatchObject(ORDINARY);
     });
   });

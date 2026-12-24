@@ -2,27 +2,29 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { BellOff, CalendarRange, CheckCheck, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { LoadError } from '@/components/accounts/AccountParts';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import { useAlerts } from '@/components/notifications/AlertsProvider';
 import AlertRow from '@/components/notifications/AlertRow';
 import AlertSettingsModal from '@/components/notifications/AlertSettingsModal';
-import { groupNearbyAlerts, type AlertSeverity } from '@/lib/notifications';
+import { eventsText } from '@/lib/data/activities';
+import { groupNearbyAlerts, severityLabels, type AlertSeverity } from '@/lib/notifications';
 import { cn } from '@/lib/utils';
 import { Button, CenteredSpinner, EmptyState, PageHeader, Toggle } from '@/components/ui/controls';
 import { useNowTick } from '@/components/ui/useNowTick';
 
 const SEVERITY_FILTERS: [AlertSeverity | 'all', string][] = [
   ['all', 'الكل'],
-  ['critical', 'حرج'],
-  ['warning', 'تحذير'],
-  ['info', 'معلوماتي'],
+  ['critical', severityLabels.critical],
+  ['warning', severityLabels.warning],
+  ['info', severityLabels.info],
 ];
 
 export default function AlertsPage() {
   const profile = useProfile();
   const router = useRouter();
-  const { alerts, loading, unread, hiddenByRules, mutedCount, truncated, markAllSeen } = useAlerts();
+  const { alerts, loading, error, unread, hiddenByRules, mutedCount, truncated, markAllSeen, refresh } = useAlerts();
   const [severity, setSeverity] = useState<AlertSeverity | 'all'>('all');
   const [grouping, setGrouping] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -32,10 +34,10 @@ export default function AlertsPage() {
 
   // فتح الصفحة يعني أن التنبيهات قد رُئيت — نؤجّلها لما بعد الرسم لتفادي تحديث متزامن داخل effect
   useEffect(() => {
-    if (!isManager || loading) return;
+    if (!isManager || loading || error) return;
     const frame = requestAnimationFrame(() => markAllSeen());
     return () => cancelAnimationFrame(frame);
-  }, [isManager, loading, markAllSeen]);
+  }, [isManager, loading, error, markAllSeen]);
 
   const rows = useMemo(() => (grouping ? groupNearbyAlerts(alerts) : alerts), [alerts, grouping]);
 
@@ -68,11 +70,13 @@ export default function AlertsPage() {
       <PageHeader
         title="التنبيهات"
         subtitle={
-          alerts.length === 0
-            ? 'لا توجد أحداث حساسة مسجّلة'
-            : `${alerts.length} حدثاً • ${criticalCount} حرج${unread > 0 ? ` • ${unread} غير مقروء` : ''}${
-                truncated ? ' • تُعرض الأحداث الأحدث فقط' : ''
-              }`
+          loading || error
+            ? undefined
+            : alerts.length === 0
+              ? 'لا توجد أحداث حساسة مسجّلة'
+              : `${eventsText(alerts.length)} • ${criticalCount} حرج${unread > 0 ? ` • ${unread} غير مقروء` : ''}${
+                  truncated ? ' • تُعرض الأحداث الأحدث فقط' : ''
+                }`
         }
         onBack={() => router.pop()}
         action={
@@ -116,10 +120,10 @@ export default function AlertsPage() {
         <div className="min-w-0">
           <p className="text-[12px] font-semibold text-[var(--text)]">دمج الأحداث المتقاربة</p>
           <p className="text-[10.5px] text-[var(--text-secondary)]">
-            تعديلات نفس الكيان خلال ساعة تُجمع في تنبيه واحد مع ملخص
+            تعديلات العنصر نفسه خلال ساعة تُجمع في تنبيه واحد
           </p>
         </div>
-        <Toggle checked={grouping} onChange={setGrouping} size="sm" />
+        <Toggle label="دمج الأحداث المتقاربة" checked={grouping} onChange={setGrouping} size="sm" />
       </div>
 
       {hiddenByFilter && (
@@ -129,22 +133,24 @@ export default function AlertsPage() {
           className="w-full mb-3 rounded-[12px] border border-[var(--primary)]/30 bg-[var(--primary-surface)] px-3.5 py-2.5 flex items-center justify-between gap-3 text-start hover:bg-[var(--primary-surface-light)] transition-colors"
         >
           <span className="text-[12px] font-semibold text-[var(--primary)]">
-            توجد {rows.length} تنبيهاً خارج تصنيف «{SEVERITY_FILTERS.find(([v]) => v === severity)?.[1]}»
+            تنبيهات أخرى لا تظهر مع «{SEVERITY_FILTERS.find(([v]) => v === severity)?.[1]}»: {rows.length}
           </span>
           <span className="text-[11px] font-bold text-[var(--primary)] shrink-0">عرض الكل</span>
         </button>
       )}
 
-      {loading ? (
-        <CenteredSpinner label="جاري تحميل التنبيهات..." />
+      {error ? (
+        <LoadError message={error} onRetry={() => void refresh()} />
+      ) : loading ? (
+        <CenteredSpinner label="جارٍ تحميل التنبيهات..." />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<BellOff className="w-6 h-6" />}
-          title={severity === 'all' ? 'لا توجد تنبيهات' : 'لا توجد تنبيهات بهذا التصنيف'}
+          title={severity === 'all' ? 'لا توجد تنبيهات' : 'لا توجد تنبيهات بهذه الدرجة'}
           subtitle={
             severity === 'all'
               ? 'لم تُسجَّل أحداث في آخر 30 يوماً — تُحدَّث القائمة لحظياً عند أي حدث جديد'
-              : 'جرّب تصنيفاً آخر'
+              : 'جرّب درجة أخرى'
           }
         />
       ) : (
@@ -157,13 +163,13 @@ export default function AlertsPage() {
 
       {grouping && mergedCount > 0 && (
         <p className="text-[10.5px] text-[var(--text-muted)] text-center mt-3">
-          تم دمج {mergedCount} حدثاً متقارباً — أوقف الدمج لعرض كل حدث على حدة
+          أحداث متقاربة مدموجة: {mergedCount} — أوقف الدمج لعرض كل حدث على حدة
         </p>
       )}
 
       {(hiddenByRules > 0 || mutedCount > 0) && (
         <p className="text-[10.5px] text-[var(--text-muted)] text-center mt-2">
-          مخفي بقواعد التنبيهات: {hiddenByRules} • مكتوم:{' '}
+          مخفي بقواعد التنبيهات: {hiddenByRules} • مكتوم: {mutedCount} •{' '}
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}

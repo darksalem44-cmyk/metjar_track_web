@@ -4,13 +4,13 @@ import { useMemo, useState } from 'react';
 import FilterPills from '@/components/accounts/FilterPills';
 import { TextField } from '@/components/ui/fields';
 import { periodOptions } from '@/lib/constants';
+import { localDate } from '@/lib/format';
 import {
   allPeriodOption,
   periodId,
   periodLabel,
   resolvePeriod,
   selectPeriod,
-  toDateInput,
   type ActivityPeriod,
   type DateRange,
   type PeriodSelection,
@@ -40,7 +40,7 @@ export default function PeriodFilter({
   /** يضيف «الكل» (بلا حد زمني). */
   withAll?: boolean;
 }) {
-  const today = toDateInput(new Date());
+  const today = localDate(new Date());
   return (
     <div className="space-y-3">
       <FilterPills<ActivityPeriod>

@@ -6,14 +6,15 @@ import {
   eventDetailFields,
   eventName,
   eventPhrase,
+  eventsText,
   getActorDaily,
-  getActorSummariesForActors,
   getTimeline,
+  type ActorDay,
 } from '@/lib/data/activities';
-import type { ActivityEvent, ActorSummary, DailyPoint, UserRole } from '@/lib/types';
+import type { ActivityEvent, UserRole } from '@/lib/types';
 import { sumActions } from '@/lib/trends';
 import { formatDateTime } from '@/lib/utils';
-import { Box, CalendarDays, Split, Store as StoreIcon } from 'lucide-react';
+import { Box, CalendarDays, Clock, History, Split, Store as StoreIcon } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CenteredSpinner, PageHeader } from '@/components/ui/controls';
 import { Modal } from '@/components/ui/modals';
@@ -47,20 +48,23 @@ export default function UserReport({
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [detailEvent, setDetailEvent] = useState<ActivityEvent | null>(null);
 
-  const report = useLoad<{ daily: DailyPoint[]; summary?: ActorSummary }>(
-    [actorId, role, period.id].join('|'),
+  const report = useLoad<{ daily: ActorDay[]; lastEvent?: ActivityEvent }>(
+    [actorId, period.id].join('|'),
     async (apply) => {
-      const [daily, summaries] = await Promise.all([
+      // ملخص الحساب لا يصلح هنا: يعدّ أحداث دوره الحالي وحده، فتنقص أعداد من تغيّر دوره
+      const [daily, [lastEvent]] = await Promise.all([
         getActorDaily({ actorId, ...period.range }),
-        // دور صاحب التقرير الحقيقي: الدالة تفلتر بـ p_actor_role ولا تفهم 'all'
-        getActorSummariesForActors([{ id: actorId, role }], period.range),
+        getTimeline({ actorId, ...period.range, limit: 1 }),
       ]);
-      apply({ daily, summary: summaries[actorId] });
+      apply({ daily, lastEvent });
     },
-    'تعذر تحميل التقرير',
+    'تعذّر تحميل التقرير',
   );
   const daily = report.data?.daily;
-  const summary = report.data?.summary;
+  const lastEvent = report.data?.lastEvent;
+  const totals = sumActions(daily ?? []);
+  const countOf = (entity: 'stores' | 'branches' | 'products') =>
+    (daily ?? []).reduce((sum, day) => sum + day[entity], 0);
 
   const roleLabel = accountRoleLabels[role as UserRole];
 
@@ -79,15 +83,30 @@ export default function UserReport({
       {report.error ? (
         <LoadError message={report.error} onRetry={report.reload} />
       ) : report.loading || !daily ? (
-        <CenteredSpinner label="جاري تحميل التقرير..." />
+        <CenteredSpinner label="جارٍ تحميل التقرير..." />
       ) : (
         <>
-          <ActionTotals counts={sumActions(daily)} className="mb-5" />
-          <div className="grid grid-cols-3 gap-2.5 mb-5">
-            <EntityCount icon={<StoreIcon className="w-4 h-4" />} label="متاجر" value={summary?.stores ?? 0} />
-            <EntityCount icon={<Split className="w-4 h-4" />} label="فروع" value={summary?.branches ?? 0} />
-            <EntityCount icon={<Box className="w-4 h-4" />} label="منتجات" value={summary?.products ?? 0} />
-          </div>
+          {totals.total === 0 ? (
+            <p className="card p-3.5 mb-5 flex items-center gap-2.5 text-[12.5px] text-[var(--text-secondary)]">
+              <History className="w-4 h-4 shrink-0 text-[var(--primary)]" />
+              لا يوجد نشاط لهذا الحساب في الفترة المحددة
+            </p>
+          ) : (
+            <>
+              <ActionTotals counts={totals} className="mb-2.5" />
+              {lastEvent && (
+                <p className="flex items-center gap-1 text-[11px] text-[var(--text-muted)] mb-2.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  آخر نشاط: {formatDateTime(lastEvent.eventAt)}
+                </p>
+              )}
+              <div className="grid grid-cols-3 gap-2.5 mb-5">
+                <EntityCount icon={<StoreIcon className="w-4 h-4" />} label="متاجر" value={countOf('stores')} />
+                <EntityCount icon={<Split className="w-4 h-4" />} label="فروع" value={countOf('branches')} />
+                <EntityCount icon={<Box className="w-4 h-4" />} label="منتجات" value={countOf('products')} />
+              </div>
+            </>
+          )}
           <div className="card p-4 mb-6">
             <SectionTitle icon={<CalendarDays className="w-4 h-4 text-[var(--primary)]" />} title="النشاط اليومي" />
             {daily.length === 0 ? (
@@ -129,7 +148,7 @@ function EntityCount({ icon, label, value }: { icon: React.ReactNode; label: str
   );
 }
 
-function DailyChart({ daily, onOpenDay }: { daily: DailyPoint[]; onOpenDay: (day: string) => void }) {
+function DailyChart({ daily, onOpenDay }: { daily: ActorDay[]; onOpenDay: (day: string) => void }) {
   const data = useMemo(
     () =>
       daily.map((d) => {
@@ -148,7 +167,7 @@ function DailyChart({ daily, onOpenDay }: { daily: DailyPoint[]; onOpenDay: (day
           <YAxis allowDecimals={false} tick={AXIS_TICK} axisLine={false} tickLine={false} />
           <Tooltip
             cursor={TOOLTIP_CURSOR}
-            formatter={(value, name) => [`${value} حدث`, name]}
+            formatter={(value, name) => [eventsText(Number(value)), name]}
             labelFormatter={(label) => `التاريخ: ${label}`}
             contentStyle={TOOLTIP_STYLE}
           />
@@ -200,7 +219,7 @@ function DayEvents({
       to.setDate(to.getDate() + 1);
       return getTimeline({ actorId, from, to, fromRow: 0, limit: 100 }).then(apply);
     },
-    'تعذر تحميل تفاصيل اليوم',
+    'تعذّر تحميل تفاصيل اليوم',
   );
   return (
     <Modal open onClose={onClose} title={`أحداث يوم ${day.split('-').reverse().join('/')}`}>
@@ -223,7 +242,7 @@ function DayEvents({
 
 /** ورقة «تفاصيل النشاط»: النشاط والوقت والاسم وكل حقول details المعروضة. */
 function EventDetails({ event }: { event: ActivityEvent }) {
-  const fields = eventDetailFields(event.details);
+  const fields = eventDetailFields(event.details, event.entityType);
   const name = eventName(event);
   return (
     <div className="space-y-2.5">

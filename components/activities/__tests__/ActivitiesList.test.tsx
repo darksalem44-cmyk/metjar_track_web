@@ -16,8 +16,8 @@ const pressed = (html: string) => [...html.matchAll(/aria-pressed="true"[^>]*>([
 
 describe('ActivitiesList', () => {
   it.each([
-    ['merchants', 'أنشطة التجار', 'التجار'],
-    ['employees', 'أنشطة الموظفين', 'الموظفون'],
+    ['merchants', 'نشاطات التجار', 'التجار'],
+    ['employees', 'نشاطات الموظفين', 'الموظفون'],
     [undefined, 'النشاطات', 'كل الحسابات'],
   ] as const)('بطاقة %s تفتح القائمة على دورها', (type, title, scope) => {
     const html = render(type);

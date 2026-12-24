@@ -1,7 +1,9 @@
 // عامل خدمة متجر تراك — تخزين مؤقت للقشرة (app shell) حتى يعمل التطبيق بدون إنترنت
 // ملاحظة: عند كل نشر، عُدّل رقم نسخة الـ CACHE ليُحذف الكاش القديم تلقائياً أثناء activate.
-const CACHE = 'metjar-track-v5';
+const CACHE = 'metjar-track-v6';
 const PRECACHE = ['/'];
+// صفحات مستقلة عن التطبيق: تخزينها مكان القشرة يجعل كل المسارات تعرضها بلا إنترنت
+const SEPARATE_PAGES = ['/reset-password', '/terms', '/privacy'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -89,7 +91,7 @@ self.addEventListener('fetch', (event) => {
       fetch(req)
         .then((res) => {
           // لا تُخزَّن صفحات الخطأ/التحويلات مكان القشرة، وإلا ظل التطبيق يعرضها offline
-          if (res && res.ok && res.type === 'basic') {
+          if (res && res.ok && res.type === 'basic' && !SEPARATE_PAGES.includes(url.pathname)) {
             const copy = res.clone();
             caches.open(CACHE).then((cache) => cache.put('/', copy)).catch(() => {});
           }

@@ -22,6 +22,7 @@ import {
   type TopActor,
   type TrendPoint,
 } from '@/lib/trends';
+import { eventsText } from '@/lib/data/activities';
 import { downloadTextFile, openPrintDocument } from '@/lib/export';
 import { cn } from '@/lib/utils';
 import { toastError } from '@/lib/toast';
@@ -55,7 +56,7 @@ function WeekCompareCard({ point, series }: { point: TrendPoint; series: TrendPo
             )}
           >
             {up ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {up ? `+${delta}` : `−${Math.abs(delta)}`}
+            {up ? `\u200e+${delta}` : `\u200e−${Math.abs(delta)}`}
           </span>
         )}
       </div>
@@ -102,9 +103,11 @@ export default function ActivityTrendsPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="اتجاهات النشاط"
-        subtitle={`مقارنة آخر ${TREND_WEEKS} أسابيع • إجمالي ${totals.total} حدثاً${
-          data?.truncated ? ' • الأحدث 500 حدثاً فقط' : ''
-        }`}
+        subtitle={
+          data
+            ? `مقارنة آخر ${TREND_WEEKS} أسابيع • إجمالي ${eventsText(totals.total)}${data.truncated ? ' • أحدث 500 حدث فقط' : ''}`
+            : undefined
+        }
         onBack={() => router.pop()}
         action={
           <div className="flex items-center gap-2">
@@ -127,7 +130,7 @@ export default function ActivityTrendsPage() {
       {error ? (
         <LoadError message={error} onRetry={reload} />
       ) : !data ? (
-        <CenteredSpinner label="جاري تحميل الاتجاهات..." />
+        <CenteredSpinner label="جارٍ تحميل الاتجاهات..." />
       ) : totals.total === 0 ? (
         <EmptyState
           icon={<CalendarRange className="w-6 h-6" />}
@@ -146,7 +149,7 @@ export default function ActivityTrendsPage() {
             <ActivityWeeklyChart series={series} />
             {latestDelta !== null && (
               <p className="text-[11.5px] text-[var(--text-secondary)] mt-2 text-center">
-                الأسبوع الحالي: <span className="font-semibold text-[var(--text)]">{latest.total}</span> حدثاً —{' '}
+                الأسبوع الحالي: <span className="font-semibold text-[var(--text)]">{eventsText(latest.total)}</span> —{' '}
                 {formatDelta(latestDelta)}
               </p>
             )}
@@ -302,7 +305,7 @@ function buildTrendsHtml(
   <h2>حجم النشاط أسبوعياً</h2>
   <table>
     <thead>
-      <tr><th>الأسبوع</th><th>الإجمالي</th><th>إضافات</th><th>تعديلات</th><th>حذف</th><th>كيانات</th><th>فاعلون</th><th>الفرق عن السابق</th></tr>
+      <tr><th>الأسبوع</th><th>الإجمالي</th><th>إضافات</th><th>تعديلات</th><th>حذف</th><th>العناصر المتأثرة</th><th>فاعلون</th><th>الفرق عن السابق</th></tr>
     </thead>
     <tbody>${weekRows}</tbody>
   </table>
@@ -311,7 +314,7 @@ function buildTrendsHtml(
     <thead><tr><th>الاسم</th><th>الأحداث</th><th>إضافات</th><th>تعديلات</th><th>حذف</th></tr></thead>
     <tbody>${actorRows || '<tr><td colspan="5">—</td></tr>'}</tbody>
   </table>
-  <h2>أكثر الكيانات تغييراً</h2>
+  <h2>أكثر المتاجر والمنتجات تغييراً</h2>
   <table>
     <thead><tr><th>الاسم</th><th>النوع</th><th>الأحداث</th><th>إضافات</th><th>تعديلات</th><th>حذف</th></tr></thead>
     <tbody>${entityRows || '<tr><td colspan="6">—</td></tr>'}</tbody>

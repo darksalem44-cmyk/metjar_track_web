@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodId, periodLabel, resolvePeriod, selectPeriod, toDateInput, type PeriodSelection } from '../period';
+import { periodId, periodLabel, resolvePeriod, selectPeriod, type PeriodSelection } from '../period';
 
 const NOW = new Date(2026, 8, 23, 10, 30);
 const custom = (customFrom: string, customTo: string): PeriodSelection => ({ key: 'custom', customFrom, customTo });
@@ -64,8 +64,4 @@ it('periodLabel', () => {
   expect(periodLabel(custom('2026-09-01', '2026-09-30'))).toBe('2026/9/1 – 2026/9/30');
   expect(periodLabel(custom('2026-09-01', '2026-09-01'))).toBe('2026/9/1');
   expect(periodLabel(custom('', ''))).toBe('مخصص');
-});
-
-it('toDateInput بالتاريخ المحلي', () => {
-  expect(toDateInput(new Date(2026, 0, 5, 0, 30))).toBe('2026-01-05');
 });

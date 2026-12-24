@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useProfile } from '@/components/ProfileContext';
 import { pathToView, useRouter } from '@/components/RouterContext';
@@ -26,6 +26,8 @@ interface AlertsState {
   /** التنبيهات الظاهرة بعد تطبيق القواعد والكتم */
   alerts: AdminAlert[];
   loading: boolean;
+  /** سبب فشل القراءة ما دام لم يصل شيء بعد؛ بعد أول قراءة يبقى المعروض كما هو. */
+  error: string | null;
   /** true عندما تكون هناك أحداث أقدم مما تعرضه النافذة الحالية */
   truncated: boolean;
   /** عدد غير المقروء المهم — وهو ما يظهر على الجرس */
@@ -106,7 +108,7 @@ function announceAlerts(alerts: AdminAlert[], live: LiveAlertSettings): void {
   if (live.sound) playAlertSound(severity);
 
   if (live.toast) {
-    toast(copy.title, severity === 'critical' ? 'error' : 'info', 6000);
+    toast([copy.title, copy.body].filter(Boolean).join('\n'), severity === 'critical' ? 'error' : 'info', 6000);
   }
 
   if (live.system) {
@@ -133,6 +135,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   const [rawAlerts, setRawAlerts] = useState<AdminAlert[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
   const [seenAt, setSeenAt] = useState<string | null>(() => readStorage(storageKey('seen', profile.id)));
   const [settings, setSettings] = useState<AlertSettings>(() => readSettings(profile.id));
 
@@ -140,13 +143,19 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
   const settingsRef = useRef(settings);
   // معرّفات التنبيهات المرئية سابقاً — null يعني «لم نتحقق بعد» فلا إعلان عن الأقدم
   const knownIdsRef = useRef<Set<string> | null>(null);
+  // القراءة الجارية، وهل طُلبت غيرها أثناءها
+  const readingRef = useRef<Promise<void> | null>(null);
+  const readAgainRef = useRef(false);
 
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
 
-  const refresh = useCallback(async () => {
-    if (!enabled) return;
+  const read = useCallback(async () => {
+    if (knownIdsRef.current === null) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await fetchAdminAlertsResult();
       const known = knownIdsRef.current;
@@ -162,12 +171,47 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
       knownIdsRef.current = new Set(result.alerts.map((a) => a.id));
       setRawAlerts(result.alerts);
       setTruncated(result.truncated);
-    } catch {
+      setError(null);
+    } catch (e) {
       // فشل التحديث لا يُفقد ما هو معروض حالياً
+      if (knownIdsRef.current === null) setError(typeof e === 'string' ? e : 'تعذّر تحميل التنبيهات');
     } finally {
       setLoading(false);
     }
-  }, [enabled]);
+  }, []);
+
+  /**
+   * قراءة واحدة في كل مرة، وما يُطلب أثناءها يُنفَّذ بعدها. قراءتان معاً قد تصل أقدمهما
+   * أخيراً فتُسقط تنبيهاً جديداً من القائمة، ثم يُعلن عنه مرة ثانية.
+   */
+  const refresh = useCallback((): Promise<void> => {
+    if (!enabled) return Promise.resolve();
+    if (readingRef.current) {
+      readAgainRef.current = true;
+      return readingRef.current;
+    }
+    const run = async () => {
+      do {
+        readAgainRef.current = false;
+        await read();
+      } while (readAgainRef.current);
+      readingRef.current = null;
+    };
+    readingRef.current = run();
+    return readingRef.current;
+  }, [enabled, read]);
+
+  // النقر على إشعار النظام: إمّا من عامل الخدمة (رسالة) أو من إشعار الصفحة مباشرة.
+  // نمرّ عبر الموجّه الداخلي (router.push) فلا تُفقد حالة الواجهة كما يحدث
+  // مع إعادة تحميل الصفحة، ويصلح أيضاً للتبويب المُجمَّد عند العودة.
+  // خارج المؤثر: الموجّه قيمة جديدة مع كل شاشة، ولا يجوز أن يُعاد معها الاشتراك والجلب.
+  const navigateTo = useEffectEvent((url: string) => {
+    const path = new URL(url, window.location.origin);
+    if (path.origin !== window.location.origin) return;
+    window.focus();
+    const parsed = pathToView(path.pathname, path.search);
+    if (parsed) router.push(parsed);
+  });
 
   useEffect(() => {
     if (!enabled) return;
@@ -186,23 +230,13 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     // التحميل الأول مؤجّل لما بعد الرسم لتفادي تحديث متزامن داخل الـ effect نفسه
     const initial = requestAnimationFrame(() => void refresh());
     const unsubscribe = subscribeToAlerts(schedule);
-    // النقر على إشعار النظام: إمّا من عامل الخدمة (رسالة) أو من إشعار الصفحة مباشرة.
-    // نمرّ عبر الموجّه الداخلي (router.push) فلا تُفقد حالة الواجهة كما يحدث
-    // مع إعادة تحميل الصفحة، ويصلح أيضاً للتبويب المُجمَّد عند العودة.
-    const navigateTo = (url: string) => {
-      const path = new URL(url, window.location.origin);
-      if (path.origin !== window.location.origin) return;
-      window.focus();
-      const parsed = pathToView(path.pathname, path.search);
-      if (parsed) router.push(parsed);
-    };
     const onServiceWorkerMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type === 'NOTIFICATION_CLICK' && data.url) navigateTo(data.url);
     };
     navigator.serviceWorker?.addEventListener('message', onServiceWorkerMessage);
     // إشعارات الصفحة المباشرة (بلا عامل خدمة) لا تمرّ بالرسالة — نمررها هنا
-    const unwireClicks = wireSystemNotificationClicks(navigateTo);
+    const unwireClicks = wireSystemNotificationClicks((url) => navigateTo(url));
     // فتح الصوت عند أول نقرة/ضغطة مفتاح في الصفحة — شرط المتصفحات على الكمبيوتر
     const disarmSound = armAlertSoundOnFirstGesture();
 
@@ -235,7 +269,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
       disarmSound();
       unsubscribe();
     };
-  }, [enabled, refresh, router]);
+  }, [enabled, refresh]);
 
   const saveSettings = useCallback(
     (next: AlertSettings) => {
@@ -344,6 +378,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     () => ({
       alerts: feed.alerts,
       loading,
+      error,
       truncated,
       unread: feed.unread,
       hiddenByRules: feed.hiddenByRules,
@@ -362,6 +397,7 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
     [
       feed,
       loading,
+      error,
       truncated,
       settings,
       seenAt,
@@ -399,7 +435,7 @@ export function AlertsBell({ className }: { className?: string }) {
     >
       <Bell className="w-4.5 h-4.5" />
       {unread > 0 && (
-        <span className="absolute -top-1 -left-1 min-w-[19px] h-[19px] px-1 rounded-full bg-[var(--error)] text-white text-[10px] font-bold grid place-items-center ring-2 ring-[var(--surface)] tnum">
+        <span className="absolute -top-1 -left-1 min-w-[19px] h-[19px] px-1 rounded-full bg-[var(--error)] text-[var(--on-error)] text-[10px] font-bold grid place-items-center ring-2 ring-[var(--surface)] tnum">
           {unread > 99 ? '99+' : unread}
         </span>
       )}

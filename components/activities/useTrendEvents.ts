@@ -12,6 +12,6 @@ export function useTrendEvents(): Loaded<AlertsFetchResult> {
   return useLoad<AlertsFetchResult>(
     'trends',
     (apply) => fetchAdminAlertsResult({ days: TREND_DAYS, limit: 500 }).then(apply),
-    'تعذر تحميل الاتجاهات',
+    'تعذّر تحميل الاتجاهات',
   );
 }
