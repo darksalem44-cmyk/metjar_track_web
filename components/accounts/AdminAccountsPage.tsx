@@ -1,397 +1,119 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchAllAccounts, updateAccountDetails, promoteEmployeeToManager } from '@/lib/data/accounts';
-import type { ActorWithProfile } from '@/lib/types';
-import { toastError, toastSuccess } from '@/lib/toast';
-import { cn } from '@/lib/utils';
+import { useMemo, useState } from 'react';
+import { fetchAllAccounts } from '@/lib/data/accounts';
+import type { AccountFilter, ActorWithProfile } from '@/lib/types';
 import { cacheKey, cachedLoad } from '@/lib/cache';
-import { userValidator } from '@/lib/utils';
-import { KeyRound, UserRound, Store as StoreIcon, Pencil, ShieldCheck, ShieldOff } from 'lucide-react';
-import { Avatar, Button, CenteredSpinner, Chip, EmptyState, StatCard, Toggle } from '@/components/ui/controls';
+import { BadgeCheck, KeyRound, Pencil, ShieldCheck, UserRound } from 'lucide-react';
+import { Button, CenteredSpinner, EmptyState, StatCard } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
-import { Modal } from '@/components/ui/modals';
+import EditAccountDialog from './EditAccountDialog';
+import FilterPills from './FilterPills';
 import PasswordResetDialog from './PasswordResetDialog';
+import PromoteDialog from './PromoteDialog';
+import { filterAccounts, inScope, scopeOptions, statusOptions, type AccountScope } from './accountFilters';
+import { AccountIdentity, LoadError, RoleChip, StatusChip } from './AccountParts';
+import { useLoad } from './useLoad';
 
-type RoleFilter = 'all' | 'employee' | 'merchant';
-type StatusFilter = 'all' | 'active' | 'disabled';
+const statusFilters = statusOptions.map((o) => (o.value === 'all' ? { ...o, label: 'كل الحالات' } : o));
+
+type AccountAction = { type: 'edit' | 'password' | 'promote'; account: ActorWithProfile };
 
 export default function AdminAccountsPage() {
-  const [accounts, setAccounts] = useState<ActorWithProfile[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const aliveRef = useRef(true);
+  const [scope, setScope] = useState<AccountScope>('all');
+  const [status, setStatus] = useState<AccountFilter>('all');
+  const [action, setAction] = useState<AccountAction | null>(null);
 
-  // تدفق إعادة تعيين كلمة المرور — النافذة مشتركة مع صفحتي الموظفين والتجار
-  const [target, setTarget] = useState<ActorWithProfile | null>(null);
-
-  // تدفق تعديل معلومات المستخدم: الاسم والبريد وحالة التفعيل
-  const [editTarget, setEditTarget] = useState<ActorWithProfile | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editError, setEditError] = useState<string | null>(null);
-  const [editSaving, setEditSaving] = useState(false);
-  const [editActive, setEditActive] = useState(true);
-
-  // تدفق ترقية موظف إلى مدير
-  const [promoteTarget, setPromoteTarget] = useState<ActorWithProfile | null>(null);
-  const [promoteConfirmName, setPromoteConfirmName] = useState('');
-  const [promoteError, setPromoteError] = useState<string | null>(null);
-  const [promoting, setPromoting] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      await cachedLoad(
-        cacheKey('accounts', 'team-all'),
-        async () => {
-          const all = await fetchAllAccounts();
-          return all.filter((a) => a.role !== 'manager');
-        },
-        (rows) => {
-          if (!aliveRef.current) return;
-          setAccounts(rows);
-          // النسخة المخزنة تُعرض فوراً بلا سبينر، والشبكة تحدّث القائمة عند وصولها
-          setLoading(false);
-        },
-      );
-    } catch (e) {
-      if (!aliveRef.current) return;
-      toastError(typeof e === 'string' ? e : 'تعذر تحميل الحسابات');
-    } finally {
-      if (aliveRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    aliveRef.current = true;
-    load();
-    return () => {
-      aliveRef.current = false;
-    };
-  }, [load]);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return accounts
-      .filter((a) =>
-        q
-          ? a.fullName.toLowerCase().includes(q) ||
-            (a.email ?? '').toLowerCase().includes(q)
-          : true,
-      )
-      .filter((a) => (roleFilter === 'all' ? true : a.role === roleFilter))
-      .filter((a) =>
-        statusFilter === 'all'
-          ? true
-          : statusFilter === 'active'
-            ? a.isActive
-            : !a.isActive,
-      )
-      .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
-  }, [accounts, search, roleFilter, statusFilter]);
-
-  const stats = useMemo(
-    () => ({
-      total: accounts.length,
-      merchants: accounts.filter((a) => a.role === 'merchant').length,
-      employees: accounts.filter((a) => a.role === 'employee').length,
-    }),
-    [accounts],
+  const { data, loading, error, reload } = useLoad<ActorWithProfile[]>(
+    'accounts',
+    (apply) => cachedLoad(cacheKey('accounts', 'everyone'), () => fetchAllAccounts(), apply),
+    'تعذر تحميل الحسابات',
   );
+  const accounts = useMemo(() => data ?? [], [data]);
+  const filtered = useMemo(
+    () =>
+      filterAccounts(accounts, { scope, status, search }).sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar')),
+    [accounts, scope, status, search],
+  );
+  const countIn = (s: AccountScope) => accounts.filter((a) => inScope(a, s)).length;
 
-  const roleLabel = (r: string) => (r === 'merchant' ? 'تاجر' : 'موظف');
-
-  const openReset = (acc: ActorWithProfile) => {
-    setTarget(acc);
+  const closeAction = () => setAction(null);
+  const actionDone = () => {
+    closeAction();
+    reload();
   };
-
-  const closeReset = () => {
-    setTarget(null);
-  };
-
-  const openEdit = (acc: ActorWithProfile) => {
-    setEditTarget(acc);
-    setEditName(acc.fullName);
-    setEditEmail(acc.email ?? '');
-    setEditActive(acc.isActive);
-    setEditError(null);
-  };
-
-  const closeEdit = () => {
-    setEditTarget(null);
-    setEditError(null);
-  };
-
-  const saveEdit = async () => {
-    if (!editTarget) return;
-    const error = userValidator(editName, editEmail);
-    if (error) {
-      setEditError(error);
-      return;
-    }
-    const emailChanged = editEmail.trim().toLowerCase() !== (editTarget.email ?? '').trim().toLowerCase();
-    if (emailChanged) {
-      setEditError('لا يمكن تغيير البريد الإلكتروني بعد إنشاء الحساب');
-      return;
-    }
-    const nameChanged = editName.trim() !== editTarget.fullName;
-    const activeChanged = editActive !== editTarget.isActive;
-    if (!nameChanged && !activeChanged) {
-      closeEdit();
-      return;
-    }
-    setEditSaving(true);
-    try {
-      await updateAccountDetails(editTarget.id, { fullName: editName.trim(), isActive: editActive });
-      toastSuccess('تم تحديث بيانات المستخدم');
-      closeEdit();
-      await load();
-    } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر تحديث بيانات المستخدم');
-    } finally {
-      setEditSaving(false);
-    }
-  };
-
-  const openPromote = (acc: ActorWithProfile) => {
-    setPromoteTarget(acc);
-    setPromoteConfirmName('');
-    setPromoteError(null);
-  };
-
-  const closePromote = () => {
-    setPromoteTarget(null);
-    setPromoteError(null);
-  };
-
-  const doPromote = async () => {
-    if (!promoteTarget) return;
-    if (promoteConfirmName.trim() !== promoteTarget.fullName.trim()) {
-      setPromoteError('اكتب اسم المستخدم بشكل صحيح للتأكيد');
-      return;
-    }
-    setPromoting(true);
-    try {
-      await promoteEmployeeToManager(promoteTarget.id);
-      toastSuccess(`تمت ترقية ${promoteTarget.fullName} إلى مدير`);
-      closePromote();
-      await load();
-    } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذرت عملية الترقية');
-    } finally {
-      setPromoting(false);
-    }
-  };
-
-  const filterBtn = (active: boolean) =>
-    cn(
-      'pill',
-      active
-        ? 'pill-on'
-        : '',
-    );
+  const narrowed = search.trim() !== '' || scope !== 'all' || status !== 'all';
 
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-5">
-        <h1 className="text-[18px] font-bold text-[var(--text)]">حسابات الفريق</h1>
+        <h1 className="text-[18px] font-bold text-[var(--text)]">إدارة الحسابات</h1>
         <p className="text-[12px] text-[var(--text-secondary)]">إدارة الموظفين والتجار وإعادة تعيين كلمات المرور</p>
       </div>
 
       <div className="grid grid-cols-3 gap-3 mb-5">
-        <StatCard label="الإجمالي" value={stats.total} />
-        <StatCard label="التجار" value={stats.merchants} tint="primary" />
-        <StatCard label="الموظفون" value={stats.employees} tint="purple" />
+        <StatCard label="الإجمالي" value={data ? accounts.length : '…'} />
+        <StatCard label="التجار" value={data ? countIn('merchants') : '…'} tint="primary" />
+        <StatCard label="الموظفون" value={data ? countIn('employees') : '…'} tint="purple" />
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap mb-4">
-        <SearchField value={search} onChange={setSearch} placeholder="بحث بالاسم أو البريد..." className="flex-1 min-w-[200px]" />
-      </div>
+      <SearchField value={search} onChange={setSearch} placeholder="ابحث بالاسم أو البريد الإلكتروني" className="mb-4" />
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-3">
-        {([
-          ['all', 'الكل'],
-          ['employee', 'موظفون'],
-          ['merchant', 'تجار'],
-        ] as [RoleFilter, string][]).map(([v, l]) => (
-          <button key={v} onClick={() => setRoleFilter(v)} className={filterBtn(roleFilter === v)}>
-            {l}
-          </button>
-        ))}
-        <span className="w-px h-5 bg-[var(--border)] mx-1" />
-        {([
-          ['all', 'كل الحالات'],
-          ['active', 'نشط'],
-          ['disabled', 'معطّل'],
-        ] as [StatusFilter, string][]).map(([v, l]) => (
-          <button key={v} onClick={() => setStatusFilter(v)} className={filterBtn(statusFilter === v)}>
-            {l}
-          </button>
-        ))}
+        <FilterPills label="نوع الحساب" options={scopeOptions} value={scope} onChange={setScope} />
+        <span className="w-px h-5 bg-[var(--border)] mx-1 shrink-0" />
+        <FilterPills label="حالة الحساب" options={statusFilters} value={status} onChange={setStatus} />
       </div>
 
-      {loading ? (
+      {error ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : loading && !data ? (
         <CenteredSpinner label="جاري تحميل الحسابات..." />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<UserRound className="w-6 h-6" />}
-          title={search ? 'لا توجد نتائج مطابقة' : 'لا توجد حسابات بعد'}
-          subtitle="لا يوجد موظفون أو تجار لاستعراضهم"
+          title={narrowed ? 'لا نتائج مطابقة' : 'لا يوجد حسابات بعد'}
+          subtitle={narrowed ? 'جرّب تعديل كلمة البحث أو الفلتر' : 'لم يتم إنشاء أي حسابات حتى الآن'}
         />
       ) : (
         <div className="space-y-2.5">
           {filtered.map((acc) => (
             <div key={acc.id} className="card p-4">
-              <div className="flex items-center gap-3">
-                <Avatar name={acc.fullName} size={42} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-bold text-[var(--text)] truncate">{acc.fullName}</p>
-                  <p className="text-[11px] text-[var(--text-secondary)] truncate" dir="ltr">
-                    {acc.email || '—'}
-                  </p>
-                  <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <Chip tone={acc.role === 'merchant' ? 'primary' : 'purple'} icon={acc.role === 'merchant' ? <StoreIcon className="w-3 h-3" /> : undefined} label={roleLabel(acc.role)} />
-                    <Chip tone={acc.isActive ? 'success' : 'neutral'} label={acc.isActive ? 'نشط' : 'معطّل'} />
-                  </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <AccountIdentity account={acc}>
+                    <RoleChip role={acc.role} />
+                    <StatusChip active={acc.isActive} />
+                  </AccountIdentity>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(acc)} icon={<Pencil className="w-3.5 h-3.5" />}>
-                    تعديل
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => openReset(acc)} icon={<KeyRound className="w-4 h-4" />}>
-                    كلمة المرور
-                  </Button>
-                  {acc.role === 'employee' && (
-                    <Button variant="outline" size="sm" onClick={() => openPromote(acc)} icon={<ShieldCheck className="w-3.5 h-3.5" />}>
-                      ترقية لمدير
+                {acc.role === 'manager' ? (
+                  // حساب المدير للعرض فقط
+                  <BadgeCheck className="hidden sm:block w-4.5 h-4.5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+                ) : (
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
+                    <Button variant="outline" size="sm" onClick={() => setAction({ type: 'edit', account: acc })} icon={<Pencil className="w-3.5 h-3.5" />}>
+                      تعديل
                     </Button>
-                  )}
-                </div>
+                    <Button variant="outline" size="sm" onClick={() => setAction({ type: 'password', account: acc })} icon={<KeyRound className="w-3.5 h-3.5" />}>
+                      كلمة المرور
+                    </Button>
+                    {acc.role === 'employee' && (
+                      <Button variant="outline" size="sm" onClick={() => setAction({ type: 'promote', account: acc })} icon={<ShieldCheck className="w-3.5 h-3.5" />}>
+                        ترقية لمدير
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* نموذج إعادة تعيين كلمة المرور — مشترك مع صفحتي الموظفين والتجار */}
-      <PasswordResetDialog target={target} onClose={closeReset} />
-
-      {/* نافذة تعديل بيانات المستخدم */}
-      <Modal open={!!editTarget} onClose={closeEdit} title="تعديل بيانات المستخدم">
-        {editTarget && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-[var(--border)]">
-              <Avatar name={editTarget.fullName} size={40} />
-              <div className="min-w-0">
-                <p className="text-[14px] font-bold text-[var(--text)] truncate">{editTarget.fullName}</p>
-                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                  <Chip tone={editTarget.role === 'merchant' ? 'primary' : 'purple'} icon={editTarget.role === 'merchant' ? <StoreIcon className="w-3 h-3" /> : undefined} label={roleLabel(editTarget.role)} />
-                  <Chip tone={editTarget.isActive ? 'success' : 'neutral'} label={editTarget.isActive ? 'نشط' : 'معطّل'} />
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">الاسم الكامل *</label>
-              <input
-                type="text"
-                value={editName}
-                onChange={(e) => {
-                  setEditName(e.target.value);
-                  setEditError(null);
-                }}
-                autoFocus
-                className="w-full px-3.5 py-2.5 bg-[var(--input)] border border-[var(--border)] rounded-xl text-[13px] focus:border-[var(--primary)]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">البريد الإلكتروني</label>
-              <input
-                type="email"
-                value={editEmail}
-                disabled
-                dir="ltr"
-                className="w-full px-3.5 py-2.5 bg-[var(--surface-variant)] border border-[var(--border)] rounded-xl text-[13px] text-left opacity-70 cursor-not-allowed"
-              />
-              <p className="text-[11px] text-[var(--text-muted)] mt-1">البريد الإلكتروني لا يمكن تغييره بعد إنشاء الحساب</p>
-            </div>
-
-            <div className="flex items-center justify-between card rounded-[12px] px-3.5 py-3">
-              <div>
-                <p className="text-[13px] font-semibold text-[var(--text)]">حالة الحساب</p>
-                <p className="text-[11px] text-[var(--text-secondary)]">تعطيل الحساب يمنع صاحبه من تسجيل الدخول</p>
-              </div>
-              <Toggle size="sm" checked={editActive} onChange={setEditActive} />
-            </div>
-
-            {editError && <p className="text-[12px] font-semibold text-[var(--error)]">{editError}</p>}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button variant="ghost" onClick={closeEdit} disabled={editSaving}>إلغاء</Button>
-              <Button onClick={saveEdit} loading={editSaving}>حفظ التعديلات</Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* نافذة ترقية موظف إلى مدير */}
-      <Modal open={!!promoteTarget} onClose={closePromote} title="ترقية إلى مدير">
-        {promoteTarget && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 pb-3 border-b border-[var(--border)]">
-              <Avatar name={promoteTarget.fullName} size={40} />
-              <div className="min-w-0">
-                <p className="text-[14px] font-bold text-[var(--text)] truncate">{promoteTarget.fullName}</p>
-                <p className="text-[11px] text-[var(--text-secondary)] truncate" dir="ltr">{promoteTarget.email || '—'}</p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-surface)] p-3">
-              <p className="text-[12px] font-semibold text-[var(--warning)] flex items-center gap-1.5 mb-1">
-                <ShieldOff className="w-3.5 h-3.5" />
-                عملية حساسة
-              </p>
-              <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
-                سيصبح «{promoteTarget.fullName}» مديراً بصلاحيات كاملة على كل المتاجر والفروع والمنتجات
-                والحسابات والتنبيهات والنسخ الاحتياطي، ولن يظهر ضمن قائمة الموظفين بعدها.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">
-                اكتب اسم المستخدم للتأكيد: <span className="text-[var(--error)]">{promoteTarget.fullName}</span>
-              </label>
-              <input
-                type="text"
-                value={promoteConfirmName}
-                onChange={(e) => {
-                  setPromoteConfirmName(e.target.value);
-                  setPromoteError(null);
-                }}
-                autoFocus
-                className="w-full px-3.5 py-2.5 bg-[var(--input)] border border-[var(--border)] rounded-xl text-[13px] focus:border-[var(--primary)]"
-              />
-            </div>
-
-            {promoteError && <p className="text-[12px] font-semibold text-[var(--error)]">{promoteError}</p>}
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button variant="ghost" onClick={closePromote} disabled={promoting}>إلغاء</Button>
-              <Button
-                onClick={doPromote}
-                loading={promoting}
-                disabled={promoteConfirmName.trim() !== promoteTarget.fullName.trim()}
-              >
-                تأكيد الترقية
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <PasswordResetDialog target={action?.type === 'password' ? action.account : null} onClose={closeAction} />
+      {action?.type === 'edit' && <EditAccountDialog account={action.account} onClose={closeAction} onSaved={actionDone} />}
+      {action?.type === 'promote' && <PromoteDialog account={action.account} onClose={closeAction} onPromoted={actionDone} />}
     </div>
   );
 }

@@ -1,0 +1,88 @@
+'use client';
+
+import { useState } from 'react';
+import { updateAccountDetails } from '@/lib/data/accounts';
+import { toastError, toastSuccess } from '@/lib/toast';
+import { nameValidator } from '@/lib/utils';
+import type { ActorWithProfile } from '@/lib/types';
+import { Button, Toggle } from '@/components/ui/controls';
+import { TextField } from '@/components/ui/fields';
+import { Modal } from '@/components/ui/modals';
+import { AccountDialogHeader } from './AccountParts';
+
+/** تعديل الاسم وحالة التفعيل. يُركَّب عند الفتح، فتبدأ حقوله من بيانات الحساب. */
+export default function EditAccountDialog({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: ActorWithProfile;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(account.fullName);
+  const [isActive, setIsActive] = useState(account.isActive);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    const fullName = name.trim();
+    const problem = nameValidator(fullName);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    if (fullName === account.fullName && isActive === account.isActive) {
+      onClose();
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateAccountDetails(account.id, { fullName, isActive });
+      toastSuccess('تم تحديث بيانات المستخدم');
+      onSaved();
+    } catch (e) {
+      toastError(typeof e === 'string' ? e : 'تعذر تحديث بيانات المستخدم');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="تعديل بيانات المستخدم">
+      <div className="space-y-4">
+        <AccountDialogHeader account={account} />
+        <TextField
+          label="الاسم الكامل"
+          required
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          error={error}
+        />
+        <TextField
+          label="البريد الإلكتروني"
+          type="email"
+          value={account.email ?? ''}
+          disabled
+          readOnly
+          dir="ltr"
+          className="text-left"
+          hint="البريد الإلكتروني لا يمكن تغييره بعد إنشاء الحساب"
+        />
+        <div className="flex items-center justify-between card rounded-[12px] px-3.5 py-3">
+          <div>
+            <p className="text-[13px] font-semibold text-[var(--text)]">حالة الحساب</p>
+            <p className="text-[11px] text-[var(--text-secondary)]">تعطيل الحساب يمنع صاحبه من تسجيل الدخول</p>
+          </div>
+          <Toggle size="sm" checked={isActive} onChange={setIsActive} />
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="ghost" onClick={onClose} disabled={saving}>إلغاء</Button>
+          <Button onClick={save} loading={saving}>حفظ التعديلات</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

@@ -1,19 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { adminResetPassword } from '@/lib/data/accounts';
 import type { ActorWithProfile } from '@/lib/types';
 import { toastError, toastSuccess } from '@/lib/toast';
-import { Eye, EyeOff, Power, Store as StoreIcon } from 'lucide-react';
-import { Avatar, Button, Chip } from '@/components/ui/controls';
+import { Power } from 'lucide-react';
+import { Button } from '@/components/ui/controls';
 import { ConfirmDialog, Modal } from '@/components/ui/modals';
+import PasswordField from '@/components/auth/PasswordField';
+import { AccountDialogHeader } from './AccountParts';
 
 /**
  * نافذة تغيير كلمة مرور مستخدم (موظف/تاجر) — مشتركة بين صفحة
- * «حسابات الفريق» وصفحتي «الموظفون» و«التجار».
- *
- * الخادم (edge function) يرفض تغيير كلمة مرور الحساب المعطّل، لذا نمنع
- * الإرسال مبكراً مع تنبيه واضح داخل النافذة بدل إظهار خطأ الخادم بعد المحاولة.
+ * «إدارة الحسابات» وصفحتي «الموظفون» و«التجار».
  */
 export default function PasswordResetDialog({
   target,
@@ -22,164 +21,84 @@ export default function PasswordResetDialog({
   target: ActorWithProfile | null;
   onClose: () => void;
 }) {
-  const [newPw, setNewPw] = useState('');
-  const [newPwConfirm, setNewPwConfirm] = useState('');
-  const [showPw, setShowPw] = useState(false);
-  const [showPwConfirm, setShowPwConfirm] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  // المفتاح يفرغ الحقول عند كل فتح وعند تغيّر المستخدم
+  return target && <ResetForm key={target.id} target={target} onClose={onClose} />;
+}
 
-  const open = !!target;
+function validate(password: string, confirmation: string): string | null {
+  if (password.length < 8) return 'كلمة المرور يجب أن تكون 8 محارف على الأقل';
+  if (password.length > 128) return 'كلمة المرور يجب ألا تتجاوز 128 محرفاً';
+  if (password !== confirmation) return 'كلمتا المرور غير متطابقتين';
+  return null;
+}
 
-  // تصفير الحقول عند كل فتح للنافذة (أو تغيير المستخدم المستهدف)
-  useEffect(() => {
-    if (open) {
-      setNewPw('');
-      setNewPwConfirm('');
-      setShowPw(false);
-      setShowPwConfirm(false);
-      setPwError(null);
-      setConfirmOpen(false);
-    }
-  }, [open, target?.id]);
+function ResetForm({ target, onClose }: { target: ActorWithProfile; onClose: () => void }) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // الخادم يرفض تغيير كلمة مرور الحساب المعطّل، فنمنع الإرسال مبكراً مع تنبيه واضح
+  const disabled = !target.isActive;
 
-  // إغلاق نافذة التأكيد تلقائياً عند إغلاق النافذة الرئيسية
-  useEffect(() => {
-    if (!open) setConfirmOpen(false);
-  }, [open]);
-
-  if (!target) return null;
-
-  const disabledAccount = target.isActive === false;
-  const roleLabelText = target.role === 'merchant' ? 'تاجر' : 'موظف';
-
-  const validatePw = (): string | null => {
-    if (newPw.length < 8) return 'كلمة المرور يجب أن تكون 8 محارف على الأقل';
-    if (newPw.length > 128) return 'كلمة المرور يجب ألا تتجاوز 128 محرفاً';
-    if (newPw !== newPwConfirm) return 'كلمتا المرور غير متطابقتين';
-    return null;
+  const edit = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
   };
 
-  const submitPw = () => {
-    if (disabledAccount) return;
-    const v = validatePw();
-    if (v) {
-      setPwError(v);
-      return;
-    }
-    setPwError(null);
-    setConfirmOpen(true);
+  const submit = () => {
+    const problem = validate(password, confirmation);
+    setError(problem);
+    setConfirming(!problem);
   };
 
-  const doReset = async () => {
-    setResetting(true);
+  const reset = async () => {
+    setSaving(true);
     try {
-      await adminResetPassword(target.id, newPw);
+      await adminResetPassword(target.id, password);
       toastSuccess('تم تغيير كلمة مرور المستخدم بنجاح');
-      setConfirmOpen(false);
       onClose();
     } catch (e) {
       toastError(typeof e === 'string' ? e : 'تعذر إعادة تعيين كلمة المرور');
-      setConfirmOpen(false);
-    } finally {
-      setResetting(false);
+      setConfirming(false);
+      setSaving(false);
     }
   };
 
-  const inputClass =
-    'w-full pe-10 ps-3.5 py-2.5 bg-[var(--input)] border border-[var(--border)] rounded-xl text-[13px] text-left focus:border-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed';
-
   return (
     <>
-      <Modal open={open} onClose={onClose} title="تغيير كلمة المرور">
+      <Modal open onClose={onClose} title="تغيير كلمة المرور">
         <div className="space-y-4">
-          <div className="flex items-center gap-3 pb-3 border-b border-[var(--border)]">
-            <Avatar name={target.fullName} size={40} />
-            <div className="min-w-0">
-              <p className="text-[14px] font-bold text-[var(--text)] truncate">{target.fullName}</p>
-              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                <Chip tone={target.role === 'merchant' ? 'primary' : 'purple'} icon={target.role === 'merchant' ? <StoreIcon className="w-3 h-3" /> : undefined} label={roleLabelText} />
-                <Chip tone={target.isActive ? 'success' : 'neutral'} label={target.isActive ? 'نشط' : 'معطّل'} />
-              </div>
-            </div>
-          </div>
+          <AccountDialogHeader account={target} />
 
-          {disabledAccount && (
+          {disabled && (
             <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-surface)] p-3 text-[12px] font-semibold text-[var(--warning)] flex items-start gap-2">
               <Power className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span>هذا الحساب معطّل حالياً ولا يمكن تغيير كلمة مروره. فعّله أولاً من «تعديل» أو مفتاح التفعيل، ثم أعد تعيين كلمة المرور.</span>
             </div>
           )}
 
-          <div>
-            <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">
-              كلمة المرور الجديدة <span className="text-[var(--error)]">*</span>
-            </label>
-            <div className="relative">
-              <input
-                type={showPw ? 'text' : 'password'}
-                value={newPw}
-                onChange={(e) => {
-                  setNewPw(e.target.value);
-                  setPwError(null);
-                }}
-                placeholder="8 محارف على الأقل"
-                dir="ltr"
-                autoComplete="new-password"
-                disabled={disabledAccount}
-                autoFocus={!disabledAccount}
-                className={inputClass}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPw(!showPw)}
-                disabled={disabledAccount}
-                aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
-              >
-                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">
-              تأكيد كلمة المرور <span className="text-[var(--error)]">*</span>
-            </label>
-            <div className="relative">
-              <input
-                type={showPwConfirm ? 'text' : 'password'}
-                value={newPwConfirm}
-                onChange={(e) => {
-                  setNewPwConfirm(e.target.value);
-                  setPwError(null);
-                }}
-                placeholder="أعد كتابة كلمة المرور"
-                dir="ltr"
-                autoComplete="new-password"
-                disabled={disabledAccount}
-                className={inputClass}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPwConfirm(!showPwConfirm)}
-                disabled={disabledAccount}
-                aria-label={showPwConfirm ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
-              >
-                {showPwConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {pwError && <p className="text-[12px] font-semibold text-[var(--error)]">{pwError}</p>}
+          <PasswordField
+            label="كلمة المرور الجديدة"
+            value={password}
+            onChange={edit(setPassword)}
+            placeholder="8 محارف على الأقل"
+            disabled={disabled}
+          />
+          <PasswordField
+            label="تأكيد كلمة المرور"
+            value={confirmation}
+            onChange={edit(setConfirmation)}
+            placeholder="أعد كتابة كلمة المرور"
+            error={error}
+            disabled={disabled}
+          />
 
           <div className="flex items-center justify-end gap-2 pt-1">
-            <Button variant="ghost" onClick={onClose} disabled={resetting}>
+            <Button variant="ghost" onClick={onClose} disabled={saving}>
               إلغاء
             </Button>
-            <Button onClick={submitPw} disabled={resetting || disabledAccount || !newPw || !newPwConfirm}>
+            <Button onClick={submit} disabled={saving || disabled || !password || !confirmation}>
               تغيير كلمة المرور
             </Button>
           </div>
@@ -187,12 +106,12 @@ export default function PasswordResetDialog({
       </Modal>
 
       <ConfirmDialog
-        open={confirmOpen}
+        open={confirming}
         title="تغيير كلمة المرور"
         confirmText="تأكيد"
-        loading={resetting}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={doReset}
+        loading={saving}
+        onClose={() => setConfirming(false)}
+        onConfirm={reset}
       >
         <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
           هل أنت متأكد من تغيير كلمة مرور «{target.fullName}»؟

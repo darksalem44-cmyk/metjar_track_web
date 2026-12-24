@@ -1,151 +1,89 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from '@/components/RouterContext';
-import {
-  fetchAccounts,
-  fetchAllAccountsByRole,
-  updateAccountActive,
-  updateAccountPermissions,
-} from '@/lib/data/accounts';
-import { accountFilterOptions } from '@/lib/constants';
-import type { ActorWithProfile, AccountFilter } from '@/lib/types';
+import { countAccounts, fetchAccounts, fetchAllAccounts, updateAccountActive } from '@/lib/data/accounts';
+import type { AccountFilter, ActorWithProfile } from '@/lib/types';
 import { PAGE_SIZE } from '@/lib/data/base';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { Plus, User as UserIcon, ShieldCheck, Power, Shield, KeyRound } from 'lucide-react';
-import { Avatar, Button, CenteredSpinner, Chip, EmptyState, PaginationFooter, StatCard, Toggle } from '@/components/ui/controls';
+import { BadgeCheck, KeyRound, Plus, Shield, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { Button, CenteredSpinner, Chip, EmptyState, PaginationFooter, Spinner, StatCard, Toggle } from '@/components/ui/controls';
 import { SearchField } from '@/components/ui/fields';
-import { ConfirmDialog, Modal } from '@/components/ui/modals';
-import { PermissionRow } from '@/components/ui/accountUtils';
+import { ConfirmDialog } from '@/components/ui/modals';
+import { usePagedList } from '@/components/ui/usePagedList';
 import AddAccountDialog from './AddAccountDialog';
+import FilterPills from './FilterPills';
 import PasswordResetDialog from './PasswordResetDialog';
+import PermissionsDialog from './PermissionsDialog';
+import { accountStats, scopeRoles, sortAccounts, statusOptions, type AccountStats } from './accountFilters';
+import { AccountIdentity, LoadError, RoleChip, StatusChip } from './AccountParts';
+import { useDebounced } from './useDebounced';
+import { useLoad } from './useLoad';
+
+const PAGE_TEXT = {
+  employee: { roles: scopeRoles.employees, title: 'الموظفون', them: 'الموظفين', one: 'موظف', none: 'لا يوجد موظفون بعد' },
+  merchant: { roles: scopeRoles.merchants, title: 'التجار', them: 'التجار', one: 'تاجر', none: 'لا يوجد تجار بعد' },
+} as const;
+
+type AccountChanges = Partial<Pick<ActorWithProfile, 'isActive' | 'canEdit' | 'canDelete'>>;
 
 export default function AccountListPage({ role }: { role: 'employee' | 'merchant' }) {
   const router = useRouter();
-  const [accounts, setAccounts] = useState<ActorWithProfile[]>([]);
-  const [stats, setStats] = useState<{ total: number; active: number; withPermissions: number }>({ total: 0, active: 0, withPermissions: 0 });
-  const [loading, setLoading] = useState(true);
+  const { roles, title, them, one, none } = PAGE_TEXT[role];
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<AccountFilter>('all');
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const queryRef = useRef('');
   const [addOpen, setAddOpen] = useState(false);
-  const [target, setTarget] = useState<ActorWithProfile | null>(null);
-  // تدفق إعادة تعيين كلمة المرور — نفس النافذة المستخدمة في صفحة حسابات الفريق
-  const [pwTarget, setPwTarget] = useState<ActorWithProfile | null>(null);
-  const [permTarget, setPermTarget] = useState<ActorWithProfile | null>(null);
-  const [permEdit, setPermEdit] = useState(false);
-  const [permDelete, setPermDelete] = useState(false);
-  const [permSaving, setPermSaving] = useState(false);
-  const [permUnlock, setPermUnlock] = useState(false);
+  const [activeTarget, setActiveTarget] = useState<ActorWithProfile | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<ActorWithProfile | null>(null);
+  const [permissionsTarget, setPermissionsTarget] = useState<ActorWithProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const title = role === 'merchant' ? 'التجار' : 'الموظفون';
-  const label = role === 'merchant' ? 'تاجر' : 'موظف';
-
-  const loadStats = useCallback(async () => {
-    try {
-      const all = await fetchAllAccountsByRole(role);
-      setStats({
-        total: all.length,
-        active: all.filter((a) => a.isActive).length,
-        withPermissions: all.filter((a) => a.canEdit || a.canDelete).length,
-      });
-    } catch {
-      // تجاهل
-    }
-  }, [role]);
-
-  const load = useCallback(
-    async (q: string, pg: number, f: AccountFilter) => {
-      setLoading(true);
-      try {
-        const res = await fetchAccounts({ page: pg, pageSize: PAGE_SIZE, role, search: q, filter: f });
-        setAccounts(res.items);
-        setHasMore(res.hasMore);
-        setPage(pg);
-      } catch (e) {
-        toastError(typeof e === 'string' ? e : 'تعذر تحميل الحسابات');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [role],
+  const criteria = { roles, search: useDebounced(search.trim()), filter };
+  const list = usePagedList<ActorWithProfile>({
+    domain: 'accounts',
+    query: JSON.stringify(criteria),
+    pageSize: PAGE_SIZE,
+    fetchPage: (page) => fetchAccounts({ ...criteria, page, pageSize: PAGE_SIZE }),
+    fetchCount: () => countAccounts(criteria),
+    errorText: 'تعذر تحميل الحسابات',
+  });
+  const stats = useLoad<AccountStats>(
+    role,
+    (apply) => fetchAllAccounts(roles).then((all) => apply(accountStats(all))),
+    'تعذر تحميل الأعداد',
   );
 
-  useEffect(() => {
-    loadStats();
-    load('', 0, 'all');
-  }, [load, loadStats]);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const q = search.trim();
-      if (q !== queryRef.current) {
-        queryRef.current = q;
-        load(q, 0, filter);
-      }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [search, load, filter]);
-
-  const sorted = useMemo(
-    () => [...accounts].sort((a, b) => (a.isActive === b.isActive ? a.fullName.localeCompare(b.fullName, 'ar') : a.isActive ? -1 : 1)),
-    [accounts],
+  // ما حُفظ للتو يظهر فوراً، ويسقط عند وصول القائمة المحدَّثة من الخادم
+  const [saved, setSaved] = useState<{ items: ActorWithProfile[]; changes: Record<string, AccountChanges> } | null>(null);
+  const changes = saved?.items === list.items ? saved.changes : null;
+  const accounts = useMemo(
+    () => sortAccounts(list.items.map((a) => (changes?.[a.id] ? { ...a, ...changes[a.id] } : a))),
+    [list.items, changes],
   );
 
-  // عدد الصفحات الكلي للمؤشر المرقّم — متاح فقط بلا بحث/فلتر لأن stats.total إجمالي بلا فلاتر
-  const totalPages = search.trim() === '' && filter === 'all' ? Math.max(1, Math.ceil(stats.total / PAGE_SIZE)) : null;
+  const refresh = () => {
+    list.reload();
+    stats.reload();
+  };
 
-  const applyActive = async (acc: ActorWithProfile, active: boolean) => {
-    setBusyId(acc.id);
-    const prev = accounts;
-    setAccounts((list) => list.map((x) => (x.id === acc.id ? { ...x, isActive: active } : x)));
+  const accountSaved = (id: string, change: AccountChanges) => {
+    setSaved({ items: list.items, changes: { ...changes, [id]: { ...changes?.[id], ...change } } });
+    refresh();
+  };
+
+  const toggleActive = async (account: ActorWithProfile) => {
+    const isActive = !account.isActive;
+    setBusyId(account.id);
     try {
-      await updateAccountActive(acc.id, active);
-      toastSuccess(active ? 'تم تفعيل الحساب' : 'تم تعطيل الحساب');
-      loadStats();
+      await updateAccountActive(account.id, isActive);
+      toastSuccess(isActive ? 'تم تفعيل الحساب' : 'تم تعطيل الحساب');
+      accountSaved(account.id, { isActive });
     } catch (e) {
-      setAccounts(prev);
       toastError(typeof e === 'string' ? e : 'تعذر تحديث الحالة');
     } finally {
       setBusyId(null);
-      setTarget(null);
-    }
-  };
-
-  const openPermissions = (acc: ActorWithProfile) => {
-    setPermTarget(acc);
-    setPermEdit(acc.canEdit);
-    setPermDelete(acc.canDelete);
-    setPermUnlock(false);
-  };
-
-  const applyPermissions = async () => {
-    if (!permTarget) return;
-    if (permDelete && !permUnlock) {
-      setPermUnlock(true);
-      return;
-    }
-    if (!permDelete && permUnlock) {
-      // أُلغي وضع التأكيد
-    }
-    setPermSaving(true);
-    const prev = accounts;
-    setAccounts((list) => list.map((x) => (x.id === permTarget.id ? { ...x, canEdit: permEdit, canDelete: permDelete } : x)));
-    try {
-      await updateAccountPermissions(permTarget.id, permEdit, permDelete);
-      toastSuccess('تم تحديث الصلاحيات');
-      setPermTarget(null);
-      setPermUnlock(false);
-      loadStats();
-    } catch (e) {
-      setAccounts(prev);
-      toastError(typeof e === 'string' ? e : 'تعذر تحديث الصلاحيات');
-    } finally {
-      setPermSaving(false);
+      setActiveTarget(null);
     }
   };
 
@@ -153,84 +91,85 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
     router.push({ name: 'user-report', actorId: acc.id, role: acc.role, actorName: acc.fullName, actorEmail: acc.email });
   };
 
+  const narrowed = search.trim() !== '' || filter !== 'all';
+  const statValue = (value?: number) => value ?? (stats.error ? '—' : '…');
+
   return (
     <div className="mx-auto max-w-4xl">
       <div className="flex items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-[18px] font-bold text-[var(--text)]">{title}</h1>
-          <p className="text-[12px] text-[var(--text-secondary)]">إدارة حسابات {label} والصلاحيات</p>
+          <p className="text-[12px] text-[var(--text-secondary)]">إدارة حسابات {them} والصلاحيات</p>
         </div>
         <Button onClick={() => setAddOpen(true)} icon={<Plus className="w-4 h-4" />}>
-          إضافة {label}
+          إضافة {one}
         </Button>
       </div>
 
       <div className="grid grid-cols-3 gap-3 mb-5">
-        <StatCard label="الإجمالي" value={stats.total} />
-        <StatCard label="نشط" value={stats.active} tint="success" />
-        <StatCard label="بصلاحيات" value={stats.withPermissions} tint="purple" />
+        <StatCard label="الإجمالي" value={statValue(stats.data?.total)} />
+        <StatCard label="مفعّل" value={statValue(stats.data?.active)} tint="success" />
+        <StatCard label="له صلاحيات" value={statValue(stats.data?.withPermissions)} tint="purple" />
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap mb-4">
-        <SearchField value={search} onChange={setSearch} placeholder={`بحث عن ${label} بالاسم أو البريد...`} className="flex-1 min-w-[200px]" />
-      </div>
+      <SearchField value={search} onChange={setSearch} placeholder="ابحث بالاسم أو البريد الإلكتروني" className="mb-4" />
 
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-4">
-        {accountFilterOptions.map((opt) => (
-          <button
-            key={opt.value}
-            onClick={() => setFilter(opt.value)}
-            className={cn(
-              'pill',
-              filter === opt.value
-                ? 'pill-on'
-                : '',
-            )}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+      <FilterPills
+        label="حالة الحساب"
+        options={statusOptions}
+        value={filter}
+        onChange={setFilter}
+        className="overflow-x-auto pb-1 mb-4"
+      />
 
-      {loading && page === 0 ? (
-        <CenteredSpinner label={`جاري تحميل ${title}...`} />
-      ) : sorted.length === 0 ? (
+      {list.error ? (
+        <LoadError message={list.error} onRetry={list.reload} />
+      ) : list.loading ? (
+        <CenteredSpinner label={`جاري تحميل ${them}...`} />
+      ) : accounts.length === 0 && list.page === 0 ? (
         <EmptyState
           icon={<UserIcon className="w-6 h-6" />}
-          title={search ? 'لا توجد نتائج مطابقة' : `لا يوجد ${label} بعد`}
-          subtitle={search ? 'جرّب كلمات بحث مختلفة' : `استخدم زر إضافة ${label} للبدء`}
+          title={narrowed ? 'لا نتائج مطابقة' : none}
+          subtitle={narrowed ? 'جرّب تعديل كلمة البحث أو الفلتر' : `استخدم زر إضافة ${one} للبدء`}
         />
       ) : (
         <>
-          <div className="space-y-2.5">
-            {sorted.map((acc) => (
+          <div aria-busy={list.refreshing} className={cn('space-y-2.5 transition-opacity', list.refreshing && 'opacity-60')}>
+            {accounts.map((acc) => (
               <div key={acc.id} className={cn('card anim-enter p-4', !acc.isActive && 'opacity-80')}>
-                <div className="flex items-center gap-3">
-                  <Avatar name={acc.fullName} size={42} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14px] font-bold text-[var(--text)] truncate">{acc.fullName}</p>
-                    <p className="text-[11px] text-[var(--text-secondary)] truncate" dir="ltr">
-                      {acc.email || '—'}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                      <Chip tone={acc.isActive ? 'success' : 'neutral'} label={acc.isActive ? 'نشط' : 'معطّل'} />
-                      {(acc.canEdit || acc.canDelete) && <Chip tone="purple" icon={<Shield className="w-3 h-3" />} label="صلاحيات" />}
-                    </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <AccountIdentity account={acc}>
+                      {acc.role === 'manager' && <RoleChip role="manager" />}
+                      <StatusChip active={acc.isActive} />
+                      {acc.role !== 'manager' && (acc.canEdit || acc.canDelete) && (
+                        <Chip tone="purple" icon={<Shield className="w-3 h-3" />} label="صلاحيات" />
+                      )}
+                    </AccountIdentity>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-1 sm:shrink-0">
                     <Button variant="ghost" size="sm" onClick={() => goToReport(acc)}>
                       التقارير
                     </Button>
-                    <Button variant="surface" size="sm" onClick={() => openPermissions(acc)} icon={<ShieldCheck className="w-3.5 h-3.5" />}>
-                      الصلاحيات
-                    </Button>
-                    <Button variant="surface" size="sm" onClick={() => setPwTarget(acc)} icon={<KeyRound className="w-3.5 h-3.5" />}>
-                      كلمة المرور
-                    </Button>
-                    {busyId === acc.id ? (
-                      <span className="w-8 h-8 grid place-items-center"><span className="w-4 h-4 border-2 border-[var(--border-light)] border-t-[var(--primary)] rounded-full animate-spin" /></span>
+                    {acc.role === 'manager' ? (
+                      // حساب المدير للعرض فقط: صلاحياته من دوره، ولا يُعطَّل من هنا
+                      <BadgeCheck className="w-4.5 h-4.5 text-[var(--warning)]" aria-hidden="true" />
                     ) : (
-                      <Toggle size="sm" checked={acc.isActive} onChange={() => setTarget(acc)} />
+                      <>
+                        <Button variant="surface" size="sm" onClick={() => setPermissionsTarget(acc)} icon={<ShieldCheck className="w-3.5 h-3.5" />}>
+                          الصلاحيات
+                        </Button>
+                        <Button variant="surface" size="sm" onClick={() => setPasswordTarget(acc)} icon={<KeyRound className="w-3.5 h-3.5" />}>
+                          كلمة المرور
+                        </Button>
+                        {busyId === acc.id ? (
+                          <span className="w-9 grid place-items-center">
+                            <Spinner size={16} />
+                          </span>
+                        ) : (
+                          <Toggle size="sm" checked={acc.isActive} onChange={() => setActiveTarget(acc)} />
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -238,81 +177,49 @@ export default function AccountListPage({ role }: { role: 'employee' | 'merchant
             ))}
           </div>
           <PaginationFooter
-            page={page}
-            hasMore={hasMore}
-            total={totalPages ?? undefined}
-            onPage={(pg) => load(queryRef.current, pg, filter)}
-            onPrev={() => load(queryRef.current, page - 1, filter)}
-            onNext={() => load(queryRef.current, page + 1, filter)}
+            page={list.page}
+            hasMore={list.hasMore}
+            total={list.pageCount ?? undefined}
+            loading={list.refreshing}
+            onPage={list.goToPage}
+            onPrev={() => list.goToPage(list.page - 1)}
+            onNext={() => list.goToPage(list.page + 1)}
           />
         </>
       )}
 
-      <AddAccountDialog open={addOpen} onClose={() => setAddOpen(false)} role={role} onCreated={() => { loadStats(); load(queryRef.current, 0, filter); }} />
+      <AddAccountDialog open={addOpen} onClose={() => setAddOpen(false)} role={role} onCreated={refresh} />
 
-      <PasswordResetDialog target={pwTarget} onClose={() => setPwTarget(null)} />
+      <PasswordResetDialog target={passwordTarget} onClose={() => setPasswordTarget(null)} />
 
       <ConfirmDialog
-        open={!!target}
+        open={!!activeTarget}
         title="تغيير حالة الحساب"
-        confirmText={target?.isActive ? 'تعطيل' : 'تفعيل'}
-        tone={target?.isActive ? 'danger' : 'primary'}
-        loading={busyId === target?.id}
-        onClose={() => setTarget(null)}
+        confirmText={activeTarget?.isActive ? 'تعطيل' : 'تفعيل'}
+        tone={activeTarget?.isActive ? 'danger' : 'primary'}
+        loading={!!busyId}
+        onClose={() => setActiveTarget(null)}
         onConfirm={() => {
-          if (target) applyActive(target, !target.isActive);
+          if (activeTarget) void toggleActive(activeTarget);
         }}
       >
         <p className="text-[13px] text-[var(--text-secondary)]">
-          {target?.isActive
-            ? `سيتم تعطيل حساب «${target.fullName}» ولن يتمكن من تسجيل الدخول.`
-            : `سيتم تفعيل حساب «${target?.fullName}» والعودة للسماح له بتسجيل الدخول.`}
+          {activeTarget?.isActive
+            ? `سيتم تعطيل حساب «${activeTarget.fullName}» ولن يتمكن من تسجيل الدخول.`
+            : `سيتم تفعيل حساب «${activeTarget?.fullName}» والسماح له بتسجيل الدخول.`}
         </p>
       </ConfirmDialog>
 
-      <Modal open={!!permTarget} onClose={() => setPermTarget(null)} title="إدارة الصلاحيات" footer={<></>}>
-        {permTarget && (
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 pb-3 border-b border-[var(--border)]">
-              <Avatar name={permTarget.fullName} size={40} />
-              <div>
-                <p className="text-[14px] font-bold text-[var(--text)]">{permTarget.fullName}</p>
-                <Chip tone={permTarget.isActive ? 'success' : 'neutral'} label={permTarget.isActive ? 'نشط' : 'معطّل'} />
-              </div>
-            </div>
-            <PermissionRow
-              title="السماح بالتعديل"
-              description="إتاحة تعديل المتاجر والفروع والمنتجات (الإضافة متاحة للجميع)"
-              checked={permEdit}
-              disabled={!permTarget.isActive || permSaving}
-              onChange={setPermEdit}
-            />
-            <PermissionRow
-              title="السماح بالحذف"
-              description="إتاحة حذف المتاجر والفروع والمنتجات"
-              danger
-              checked={permDelete}
-              disabled={!permTarget.isActive || permSaving}
-              onChange={setPermDelete}
-            />
-            {permTarget.isActive === false && (
-              <p className="text-[11px] text-[var(--text-muted)]">الحساب معطّل، فعّله أولاً لتعديل الصلاحيات.</p>
-            )}
-            {permDelete && !permUnlock && permTarget.isActive && (
-              <p className="text-[12px] font-semibold text-[var(--warning)] flex items-center gap-1.5">
-                <Power className="w-3.5 h-3.5" />
-                منح صلاحية الحذف يُعدّ إجراءً حساساً اضغط مرة أخرى للتأكيد.
-              </p>
-            )}
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setPermTarget(null)} disabled={permSaving}>إلغاء</Button>
-              <Button onClick={applyPermissions} loading={permSaving}>
-                {permDelete && !permUnlock ? 'تأكيد منح الحذف' : 'حفظ الصلاحيات'}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      {permissionsTarget && (
+        <PermissionsDialog
+          account={permissionsTarget}
+          onClose={() => setPermissionsTarget(null)}
+          onSaved={(change) => {
+            accountSaved(permissionsTarget.id, change);
+            setPermissionsTarget(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,12 +1,10 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import { signOut } from '@/lib/supabase';
 import { updateProfileName, changePasswordForm } from '@/lib/data/profiles';
-import { countAllStores } from '@/lib/data/stores';
-import { countAllProducts } from '@/lib/data/products';
 import { roleLabels } from '@/lib/constants';
 import { nameValidator } from '@/lib/utils';
 import { toastError, toastSuccess } from '@/lib/toast';
@@ -16,19 +14,13 @@ import { TextField } from '@/components/ui/fields';
 import { useTheme } from '@/components/ThemeProvider';
 import { useInstall, isStandalone } from '@/components/pwa/useInstall';
 import NotificationPrefsCard from '@/components/notifications/NotificationPrefsCard';
+import { useStoreTotals } from './useStoreTotals';
 import { LogOut, Pencil, Shield, ShieldCheck, FileText, Store, Package, User as UserIcon, Download, Smartphone, HardDriveDownload } from 'lucide-react';
 
 function subscribeDisplayMode(onChange: () => void): () => void {
   const mq = window.matchMedia('(display-mode: standalone)');
   mq.addEventListener('change', onChange);
   return () => mq.removeEventListener('change', onChange);
-}
-
-/** معرفات متاجر التاجر — للحد من عدّاد منتجاته بمتاجره فقط */
-async function fetchOwnStoreIds(profileId: string): Promise<string[]> {
-  const { fetchStores } = await import('@/lib/data/stores');
-  const res = await fetchStores({ page: 0, pageSize: 200, createdBy: profileId });
-  return res.items.map((s) => s.id);
 }
 
 export default function ProfilePage() {
@@ -49,28 +41,8 @@ export default function ProfilePage() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const { canInstall, install } = useInstall();
   const standalone = useSyncExternalStore(subscribeDisplayMode, isStandalone, () => false);
-  const isMerchant = profile.role === 'merchant';
-
-  // الإجماليات الكلية للمتاجر والمنتجات — للمدير الكل، وللتاجر متاجره فقط
-  const [totals, setTotals] = useState<{ stores: number | null; products: number | null }>({ stores: null, products: null });
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [s, p] = await Promise.all([
-          countAllStores({ createdBy: isMerchant ? profile.id : undefined }),
-          countAllProducts({ storeIds: isMerchant ? await fetchOwnStoreIds(profile.id) : undefined }),
-        ]);
-        if (cancelled) return;
-        setTotals({ stores: s, products: p });
-      } catch {
-        if (!cancelled) setTotals({ stores: null, products: null });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isMerchant, profile.id]);
+  const totals = useStoreTotals(profile);
+  const totalValue = (value?: number) => value ?? (totals.error ? '—' : '…');
 
   // تزامن العرض مع البروفايل القادم من السياق (بعد الحفظ أو التعديل من صفحة الحسابات)
   const [syncedName, setSyncedName] = useState(profile.fullName);
@@ -173,8 +145,8 @@ export default function ProfilePage() {
 
       <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">إحصائيات عامة</h3>
       <div className="grid grid-cols-2 gap-3 mb-6">
-        <StatCard label="المتاجر الكلي" value={totals.stores ?? '…'} icon={<Store className="w-4 h-4" />} tint="accent" />
-        <StatCard label="المنتجات الكلي" value={totals.products ?? '…'} icon={<Package className="w-4 h-4" />} tint="purple" />
+        <StatCard label="المتاجر الكلي" value={totalValue(totals.data?.stores)} icon={<Store className="w-4 h-4" />} tint="accent" />
+        <StatCard label="المنتجات الكلي" value={totalValue(totals.data?.products)} icon={<Package className="w-4 h-4" />} tint="purple" />
       </div>
 
       <h3 className="text-[13px] font-bold text-[var(--text)] mb-2">المظهر</h3>
@@ -258,7 +230,7 @@ export default function ProfilePage() {
             </button>
             <button onClick={() => router.push({ name: 'accounts' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
               <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><Shield className="w-4 h-4" /></span>
-              <span className="text-[13px] font-bold text-[var(--text)]">حسابات الفريق (إعادة تعيين كلمات المرور)</span>
+              <span className="text-[13px] font-bold text-[var(--text)]">إدارة الحسابات (إعادة تعيين كلمات المرور)</span>
             </button>
             <button onClick={() => router.push({ name: 'backup' })} className="card p-3.5 flex items-center gap-3 hover:border-[var(--border-light)] transition-colors">
               <span className="w-9 h-9 rounded-xl bg-[var(--primary-surface-light)] text-[var(--primary)] grid place-items-center"><HardDriveDownload className="w-4 h-4" /></span>

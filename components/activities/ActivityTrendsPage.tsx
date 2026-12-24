@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   CalendarRange,
   FileSpreadsheet,
@@ -9,18 +9,19 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import ActivityWeeklyChart from '@/components/activities/ActivityWeeklyChart';
 import {
   buildActivityTrendSeries,
   buildTopEntities,
   formatDelta,
+  sumActions,
   trendToCsv,
   weekDelta,
+  type ActionSums,
+  type TopActor,
   type TrendPoint,
 } from '@/lib/trends';
-import { fetchAdminAlertsResult, type AdminAlert } from '@/lib/notifications';
 import { downloadTextFile, openPrintDocument } from '@/lib/export';
 import { cn } from '@/lib/utils';
 import { toastError } from '@/lib/toast';
@@ -31,25 +32,12 @@ import {
   EmptyState,
   PageHeader,
 } from '@/components/ui/controls';
-
-const TREND_WEEKS = 8;
-const TREND_DAYS = TREND_WEEKS * 7 + 7;
+import { LoadError } from '@/components/accounts/AccountParts';
+import { ActionCounts, SectionTitle } from './ActivityParts';
+import { TREND_WEEKS, useTrendEvents } from './useTrendEvents';
 
 const entityTone = { store: 'primary', branch: 'purple', product: 'orange' } as const;
 const entityLabels = { store: 'متجر', branch: 'فرع', product: 'منتج' } as const;
-
-/** رأس قسم موحّد. */
-function SectionTitle({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 mb-2">
-      <h3 className="text-[13px] font-bold text-[var(--text)] flex items-center gap-1.5">
-        {icon}
-        {title}
-      </h3>
-      {hint && <span className="text-[10.5px] text-[var(--text-muted)]">{hint}</span>}
-    </div>
-  );
-}
 
 /** بطاقة مقارنة أسبوعية: إجمالي + فرق عن السابق + تصنيفات صغيرة. */
 function WeekCompareCard({ point, series }: { point: TrendPoint; series: TrendPoint[] }) {
@@ -72,44 +60,17 @@ function WeekCompareCard({ point, series }: { point: TrendPoint; series: TrendPo
         )}
       </div>
       <p className="text-[22px] font-bold text-[var(--primary)] leading-none mt-2">{point.total}</p>
-      <div className="flex items-center gap-1 mt-2 flex-wrap">
-        <Chip tone="success" label={`+${point.created}`} />
-        <Chip tone="primary" label={`~${point.updated}`} />
-        {point.deleted > 0 && <Chip tone="error" label={`✕${point.deleted}`} />}
+      <div className="mt-2">
+        <ActionCounts counts={point} />
       </div>
     </div>
   );
 }
 
 export default function ActivityTrendsPage() {
-  const profile = useProfile();
   const router = useRouter();
-  const isManager = profile.role === 'manager';
-
-  const [loading, setLoading] = useState(isManager);
-  const [alerts, setAlerts] = useState<AdminAlert[]>([]);
-  const [truncated, setTruncated] = useState(false);
-
-  useEffect(() => {
-    if (!isManager) return;
-    let disposed = false;
-    (async () => {
-      try {
-        const res = await fetchAdminAlertsResult({ days: TREND_DAYS, limit: 500 });
-        if (!disposed) {
-          setAlerts(res.alerts);
-          setTruncated(res.truncated);
-        }
-      } catch (e) {
-        if (!disposed) toastError(typeof e === 'string' ? e : 'تعذر تحميل الاتجاهات');
-      } finally {
-        if (!disposed) setLoading(false);
-      }
-    })();
-    return () => {
-      disposed = true;
-    };
-  }, [isManager]);
+  const { data, error, reload } = useTrendEvents();
+  const alerts = useMemo(() => data?.alerts ?? [], [data]);
 
   const series = useMemo(
     () => buildActivityTrendSeries(alerts, { weeks: TREND_WEEKS }),
@@ -119,19 +80,7 @@ export default function ActivityTrendsPage() {
     () => buildTopEntities(alerts, { weeks: TREND_WEEKS, limit: 5 }),
     [alerts],
   );
-  const totals = useMemo(
-    () =>
-      series.reduce(
-        (acc, p) => ({
-          total: acc.total + p.total,
-          created: acc.created + p.created,
-          updated: acc.updated + p.updated,
-          deleted: acc.deleted + p.deleted,
-        }),
-        { total: 0, created: 0, updated: 0, deleted: 0 },
-      ),
-    [series],
-  );
+  const totals = sumActions(series);
   const latest = series[0];
   const latestDelta = latest ? weekDelta(latest, series) : null;
 
@@ -149,25 +98,12 @@ export default function ActivityTrendsPage() {
     if (!opened) toastError('منع المتصفح فتح نافذة الطباعة — اسمح بالنوافذ المنبثقة');
   };
 
-  if (!isManager) {
-    return (
-      <div className="mx-auto max-w-3xl">
-        <PageHeader title="اتجاهات النشاط" onBack={() => router.pop()} />
-        <EmptyState
-          icon={<CalendarRange className="w-6 h-6" />}
-          title="غير متاح"
-          subtitle="لوحة الاتجاهات متاحة للمدير فقط"
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="اتجاهات النشاط"
         subtitle={`مقارنة آخر ${TREND_WEEKS} أسابيع • إجمالي ${totals.total} حدثاً${
-          truncated ? ' • الأحدث 500 حدثاً فقط' : ''
+          data?.truncated ? ' • الأحدث 500 حدثاً فقط' : ''
         }`}
         onBack={() => router.pop()}
         action={
@@ -188,7 +124,9 @@ export default function ActivityTrendsPage() {
         }
       />
 
-      {loading ? (
+      {error ? (
+        <LoadError message={error} onRetry={reload} />
+      ) : !data ? (
         <CenteredSpinner label="جاري تحميل الاتجاهات..." />
       ) : totals.total === 0 ? (
         <EmptyState
@@ -216,7 +154,7 @@ export default function ActivityTrendsPage() {
 
           {/* بطاقات المقارنة */}
           <div>
-            <SectionTitle icon={<TrendingUp className="w-4 h-4 text-[var(--primary)]" />} title="مقارنة الأأسابيع" />
+            <SectionTitle icon={<TrendingUp className="w-4 h-4 text-[var(--primary)]" />} title="مقارنة الأسابيع" />
             <div className="flex gap-2.5 overflow-x-auto pb-1">
               {series.slice(0, 4).map((point) => (
                 <WeekCompareCard key={point.key} point={point} series={series} />
@@ -230,21 +168,12 @@ export default function ActivityTrendsPage() {
               <SectionTitle
                 icon={<Users className="w-4 h-4 text-[var(--primary)]" />}
                 title="أكثر الموظفين نشاطاً"
-                hint="آخر 8 أسابيع"
+                hint={`آخر ${TREND_WEEKS} أسابيع`}
               />
               {tops.actors.length === 0 ? (
                 <p className="text-[12px] text-[var(--text-muted)] py-4 text-center">لا توجد بيانات</p>
               ) : (
-                <TopList
-                  rows={tops.actors.map((a) => ({
-                    key: a.id,
-                    label: a.name,
-                    count: a.count,
-                    created: a.created,
-                    updated: a.updated,
-                    deleted: a.deleted,
-                  }))}
-                />
+                <TopActors actors={tops.actors} />
               )}
             </div>
 
@@ -252,7 +181,7 @@ export default function ActivityTrendsPage() {
               <SectionTitle
                 icon={<TrendingUp className="w-4 h-4 text-[var(--primary)]" />}
                 title="أكثر المتاجر والمنتجات تغييراً"
-                hint="آخر 8 أسابيع"
+                hint={`آخر ${TREND_WEEKS} أسابيع`}
               />
               {tops.entities.length === 0 ? (
                 <p className="text-[12px] text-[var(--text-muted)] py-4 text-center">لا توجد بيانات</p>
@@ -264,11 +193,7 @@ export default function ActivityTrendsPage() {
                       <p className="text-[12.5px] font-semibold text-[var(--text)] flex-1 truncate">
                         {entity.name}
                       </p>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Chip tone="success" label={`+${entity.created}`} />
-                        <Chip tone="primary" label={`~${entity.updated}`} />
-                        {entity.deleted > 0 && <Chip tone="error" label={`✕${entity.deleted}`} />}
-                      </div>
+                      <ActionCounts counts={entity} />
                       <span className="text-[13px] font-bold text-[var(--primary)] w-7 text-center shrink-0">
                         {entity.count}
                       </span>
@@ -284,30 +209,24 @@ export default function ActivityTrendsPage() {
   );
 }
 
-function TopList({
-  rows,
-}: {
-  rows: { key: string; label: string; count: number; created: number; updated: number; deleted: number }[];
-}) {
-  const max = Math.max(...rows.map((r) => r.count), 1);
+function TopActors({ actors }: { actors: TopActor[] }) {
+  const max = Math.max(...actors.map((a) => a.count), 1);
   return (
     <div className="space-y-2.5">
-      {rows.map((row) => (
-        <div key={row.key}>
+      {actors.map((actor) => (
+        <div key={actor.id}>
           <div className="flex items-center justify-between gap-2 mb-1">
-            <p className="text-[12.5px] font-semibold text-[var(--text)] truncate">{row.label}</p>
-            <span className="text-[12px] font-bold text-[var(--primary)] shrink-0">{row.count}</span>
+            <p className="text-[12.5px] font-semibold text-[var(--text)] truncate">{actor.name}</p>
+            <span className="text-[12px] font-bold text-[var(--primary)] shrink-0">{actor.count}</span>
           </div>
           <div className="h-2 rounded-full bg-[var(--surface-variant)] overflow-hidden">
             <div
               className="h-full rounded-full bg-[image:var(--primary-gradient)] transition-all"
-              style={{ width: `${(row.count / max) * 100}%` }}
+              style={{ width: `${(actor.count / max) * 100}%` }}
             />
           </div>
-          <div className="flex items-center gap-1 mt-1">
-            <Chip tone="success" label={`+${row.created}`} />
-            <Chip tone="primary" label={`~${row.updated}`} />
-            {row.deleted > 0 && <Chip tone="error" label={`✕${row.deleted}`} />}
+          <div className="mt-1">
+            <ActionCounts counts={actor} />
           </div>
         </div>
       ))}
@@ -319,7 +238,7 @@ function TopList({
 function buildTrendsHtml(
   series: TrendPoint[],
   tops: ReturnType<typeof buildTopEntities>,
-  totals: { total: number; created: number; updated: number; deleted: number },
+  totals: ActionSums,
 ): string {
   const esc = (v: unknown) =>
     String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

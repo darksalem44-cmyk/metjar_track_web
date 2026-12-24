@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from '@/components/RouterContext';
 import type { Profile } from '@/lib/types';
 import { roleLabels } from '@/lib/constants';
-import { countAllStores, fetchStores } from '@/lib/data/stores';
-import { countAllProducts } from '@/lib/data/products';
+import { formatNumber } from '@/lib/format';
+import { useStoreTotals } from '@/components/profile/useStoreTotals';
 import {
   Store,
   Plus,
@@ -29,37 +29,8 @@ export default function HomePage({ profile }: { profile: Profile }) {
   const isManager = profile.role === 'manager';
   const isMerchant = profile.role === 'merchant';
 
-  // الإجماليات الكلية للمتاجر والمنتجات — تُعرض في صفحة الترحيب للجميع
-  const [totals, setTotals] = useState<{ stores: number | null; products: number | null }>({ stores: null, products: null });
-  /** عدد متاجر التاجر ومعرّف متجره — لإخفاء "إضافة متجر" فور امتلاكه متجره الواحد */
-  const [ownStoreCount, setOwnStoreCount] = useState<number | null>(null);
-  const [ownStoreId, setOwnStoreId] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        let ownIds: string[] = [];
-        const [s, p] = await Promise.all([
-          countAllStores({ createdBy: isMerchant ? profile.id : undefined }),
-          (async () => {
-            ownIds = isMerchant ? await fetchOwnStoreIds(profile.id) : [];
-            return countAllProducts({ storeIds: isMerchant ? ownIds : undefined });
-          })(),
-        ]);
-        if (cancelled) return;
-        setTotals({ stores: s, products: p });
-        if (isMerchant) {
-          setOwnStoreCount(s);
-          setOwnStoreId(ownIds[0] ?? null);
-        }
-      } catch {
-        if (!cancelled) setTotals({ stores: null, products: null });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isManager, isMerchant, profile.id]);
+  const { data: totals, error: totalsError } = useStoreTotals(profile);
+  const ownStoreId = totals?.ownStoreId;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -75,15 +46,18 @@ export default function HomePage({ profile }: { profile: Profile }) {
           <h1 className="text-[19px] font-bold tracking-[-0.01em] text-[var(--text)]">مرحباً، {profile.fullName}</h1>
           <div className="mt-1.5 flex items-center gap-2 flex-wrap">
             <Chip tone="primary" label={roleLabels[profile.role]} />
-            {totals.stores === null ? (
-              <span className="skeleton h-[22px] w-20 rounded-full" aria-hidden="true" />
+            {totals ? (
+              <>
+                <Chip tone="accent" label={`المتاجر: ${formatNumber(totals.stores)}`} />
+                <Chip tone="purple" label={`المنتجات: ${formatNumber(totals.products)}`} />
+              </>
             ) : (
-              <Chip tone="accent" label={`المتاجر: ${totals.stores}`} />
-            )}
-            {totals.products === null ? (
-              <span className="skeleton h-[22px] w-24 rounded-full" aria-hidden="true" />
-            ) : (
-              <Chip tone="purple" label={`المنتجات: ${totals.products}`} />
+              !totalsError && (
+                <>
+                  <span className="skeleton h-[22px] w-20 rounded-full" aria-hidden="true" />
+                  <span className="skeleton h-[22px] w-24 rounded-full" aria-hidden="true" />
+                </>
+              )
             )}
           </div>
         </div>
@@ -144,7 +118,7 @@ export default function HomePage({ profile }: { profile: Profile }) {
           />
           {/* إنشاء المتاجر متاح للموظف دون صلاحية تعديل (كما في الموبايل)،
               أما التاجر فيُنشئ متجره الواحد فقط ثم تُستبدل البطاقة بإدارة الفروع */}
-          {(!isMerchant || ownStoreCount === 0) && (
+          {(!isMerchant || totals?.stores === 0) && (
             <QuickCard
               icon={<Plus className="w-5 h-5" />}
               title="إضافة متجر"
@@ -152,7 +126,7 @@ export default function HomePage({ profile }: { profile: Profile }) {
               onClick={() => router.push({ name: 'store-form' })}
             />
           )}
-          {isMerchant && ownStoreCount !== null && ownStoreCount > 0 && ownStoreId && (
+          {ownStoreId && (
             <QuickCard
               icon={<Building2 className="w-5 h-5" />}
               title="إضافة فرع"
@@ -234,13 +208,6 @@ export default function HomePage({ profile }: { profile: Profile }) {
       )}
     </div>
   );
-}
-
-/** معرفات متاجر التاجر — للحد من عدّاد منتجاته بمتاجره فقط */
-async function fetchOwnStoreIds(profileId: string): Promise<string[]> {
-  const { fetchStores } = await import('@/lib/data/stores');
-  const res = await fetchStores({ page: 0, pageSize: 200, createdBy: profileId });
-  return res.items.map((s) => s.id);
 }
 
 function QuickCard({

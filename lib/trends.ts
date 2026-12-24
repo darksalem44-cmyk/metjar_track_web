@@ -126,6 +126,26 @@ export function formatDelta(delta: number | null): string {
   return `${delta > 0 ? '+' : '−'}${abs} حدثاً عن الأسبوع السابق`;
 }
 
+/** عدد الأحداث حسب الإجراء. */
+export interface ActionSums {
+  total: number;
+  created: number;
+  updated: number;
+  deleted: number;
+}
+
+/** مجموع أعداد عدة أيام أو أسابيع أو حسابات. */
+export function sumActions(items: ActionSums[]): ActionSums {
+  const sum: ActionSums = { total: 0, created: 0, updated: 0, deleted: 0 };
+  for (const item of items) {
+    sum.total += item.total;
+    sum.created += item.created;
+    sum.updated += item.updated;
+    sum.deleted += item.deleted;
+  }
+  return sum;
+}
+
 // ─────────────── الأكثر نشاطاً وتغييراً ───────────────
 
 export interface TopActor {

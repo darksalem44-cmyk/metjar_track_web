@@ -13,21 +13,10 @@ import {
 } from 'recharts';
 import type { TrendPoint } from '@/lib/trends';
 import { formatDelta, weekDelta } from '@/lib/trends';
+import { AXIS_LINE, AXIS_TICK, CHART_MARGIN, TOOLTIP_CURSOR, TOOLTIP_STYLE } from './chartStyle';
 
 /** شكل نقطة المخطط: نقطة الاتجاه + نص الفرق للـ tooltip. */
 type ChartDatum = TrendPoint & { deltaText: string };
-
-const CHART_MARGIN = { top: 8, right: 8, left: -18, bottom: 0 } as const;
-const AXIS_TICK = { fontSize: 10, fill: 'var(--text-muted)' } as const;
-const TOOLTIP_STYLE = {
-  borderRadius: 12,
-  border: '1px solid var(--border)',
-  background: 'var(--surface)',
-  boxShadow: 'var(--shadow-lg)',
-  padding: '8px 10px',
-  fontSize: 12,
-  direction: 'rtl',
-} as const;
 
 /**
  * مخطط أعمدة أسبوعي مقارن (إضافة/تعديل/حذف لكل أسبوع) مع سطر فرق تحت الأسبوع.
@@ -54,20 +43,10 @@ export default function ActivityWeeklyChart({
       <ResponsiveContainer width="100%" height={height}>
         <BarChart data={data} margin={CHART_MARGIN} barGap={2}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-          <XAxis
-            dataKey="label"
-            tick={AXIS_TICK}
-            axisLine={{ stroke: 'var(--border)' }}
-            tickLine={false}
-          />
-          <YAxis
-            allowDecimals={false}
-            tick={AXIS_TICK}
-            axisLine={false}
-            tickLine={false}
-          />
+          <XAxis dataKey="label" tick={AXIS_TICK} axisLine={AXIS_LINE} tickLine={false} />
+          <YAxis allowDecimals={false} tick={AXIS_TICK} axisLine={false} tickLine={false} />
           <Tooltip
-            cursor={{ fill: 'var(--surface-variant)', opacity: 0.5 }}
+            cursor={TOOLTIP_CURSOR}
             formatter={(value, name) => [`${value}`, name]}
             labelFormatter={(label, payload) => {
               const point = payload?.[0]?.payload as ChartDatum | undefined;

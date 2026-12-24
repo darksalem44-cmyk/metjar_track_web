@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
-import type { ActorWithProfile, Profile, UserRole } from '@/lib/types';
+import type { AccountFilter, ActorWithProfile, UserRole } from '@/lib/types';
 import { translateError, AppConstants } from '@/lib/constants';
-import { resolvePage, type Row, type PageParams, type PageResult } from './base';
+import { fetchAllRows, resolvePage, type Row, type PageParams, type PageResult } from './base';
 import { cacheBump } from '@/lib/cache';
 
 const ACCOUNT_SELECT = 'id, email, full_name, role, can_edit, can_delete, is_active, created_at';
@@ -19,68 +19,75 @@ export function mapAccount(row: Row): ActorWithProfile {
   };
 }
 
-function mapProfileRow(row: Row): Profile {
-  return {
-    id: row.id,
-    email: row.email,
-    fullName: row.full_name ?? '',
-    role: row.role,
-    createdAt: row.created_at,
-    canEdit: !!row.can_edit,
-    canDelete: !!row.can_delete,
-    isActive: row.is_active !== false,
-  };
+/** قوائم الحسابات والنشاطات تحمل الاسم والحالة والصلاحيات: أي تغيير يُبطل نسخها المخزّنة. */
+function accountsChanged(): void {
+  cacheBump('accounts');
+  cacheBump('activities');
 }
 
-export interface AccountListParams extends PageParams {
-  role: UserRole;
+export interface AccountCriteria {
+  roles: UserRole[];
   search?: string;
-  filter: 'all' | 'active' | 'disabled' | 'withPermissions';
+  filter: AccountFilter;
 }
 
-export async function fetchAccounts(params: AccountListParams): Promise<PageResult<ActorWithProfile>> {
-  const { page, pageSize, role, search, filter } = params;
-  let query = supabase
-    .from('profiles')
-    .select('id, email, full_name, role, can_edit, can_delete, is_active, created_at')
-    .eq('role', role);
-  if (search?.trim()) {
-    const term = search.trim().replace(/[(),]/g, ' ');
-    query = query.or(`full_name.ilike.%${term}%,email.ilike.%${term}%`);
-  }
-  if (filter === 'active') {
-    query = query.eq('is_active', true);
-  } else if (filter === 'disabled') {
-    query = query.eq('is_active', false);
-  } else if (filter === 'withPermissions') {
-    query = query.or('can_edit.eq.true,can_delete.eq.true');
-  }
+/**
+ * شرط or للبحث في الاسم والبريد. القيمة بين علامتي اقتباس حتى تبقى الفاصلة والقوسان
+ * والنقطتان نصاً لا جزءاً من صيغة الفلتر، و% و_ تُبحث كما هي.
+ */
+export function accountSearchPredicate(term: string): string {
+  const pattern = `%${term.trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const quoted = `"${pattern.replace(/[\\"]/g, '\\$&')}"`;
+  return `full_name.ilike.${quoted},email.ilike.${quoted}`;
+}
 
+/** ما يحتاجه applyCriteria من باني الاستعلام؛ نوعه الكامل في supabase-js أعمق من أن يُمرَّر كقيد عام. */
+interface CriteriaBuilder {
+  in(column: string, values: string[]): CriteriaBuilder;
+  eq(column: string, value: boolean): CriteriaBuilder;
+  or(filters: string): CriteriaBuilder;
+}
+
+/** الشروط نفسها للقائمة وعدّها، فيصف العدد الصفوف المعروضة تماماً. */
+function applyCriteria<Q>(query: Q, { roles, search, filter }: AccountCriteria): Q {
+  let q = (query as CriteriaBuilder).in('role', roles);
+  if (search?.trim()) q = q.or(accountSearchPredicate(search));
+  if (filter === 'active') q = q.eq('is_active', true);
+  else if (filter === 'disabled') q = q.eq('is_active', false);
+  else if (filter === 'withPermissions') q = q.or('can_edit.eq.true,can_delete.eq.true');
+  return q as Q;
+}
+
+export async function fetchAccounts(params: AccountCriteria & PageParams): Promise<PageResult<ActorWithProfile>> {
+  const { page, pageSize } = params;
   const rangeStart = page * pageSize;
-  const { data, error } = await query
+  const { data, error } = await applyCriteria(supabase.from('profiles').select(ACCOUNT_SELECT), params)
     .order('full_name', { ascending: true })
+    .order('id')
     .range(rangeStart, rangeStart + pageSize);
   if (error) throw translateError(error);
   return resolvePage((data ?? []).map(mapAccount), page, pageSize);
 }
 
-export async function fetchAllAccountsByRole(role: UserRole): Promise<Profile[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select(ACCOUNT_SELECT)
-    .eq('role', role)
-    .order('full_name', { ascending: true });
+export async function countAccounts(criteria: AccountCriteria): Promise<number> {
+  const { count, error } = await applyCriteria(
+    supabase.from('profiles').select('id', { count: 'exact', head: true }),
+    criteria,
+  );
   if (error) throw translateError(error);
-  return (data ?? []).map(mapProfileRow);
+  return count ?? 0;
 }
 
-export async function fetchAllAccounts(): Promise<Profile[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select(ACCOUNT_SELECT)
-    .order('full_name', { ascending: true });
-  if (error) throw translateError(error);
-  return (data ?? []).map(mapProfileRow);
+/** كل الحسابات مرتّبة بالاسم، أو حسابات أدوار محددة. */
+export async function fetchAllAccounts(roles?: UserRole[]): Promise<ActorWithProfile[]> {
+  const rows = await fetchAllRows((from, to) => {
+    const query = supabase.from('profiles').select(ACCOUNT_SELECT);
+    return (roles ? query.in('role', roles) : query)
+      .order('full_name', { ascending: true })
+      .order('id')
+      .range(from, to);
+  });
+  return rows.map(mapAccount);
 }
 
 export async function createEmployeeAccount(opts: {
@@ -96,6 +103,7 @@ export async function createEmployeeAccount(opts: {
     body: { email, password: opts.password, full_name: opts.fullName.trim() },
   });
   if (error) throw functionErrorMessage(error, 'تعذر إنشاء الموظف');
+  accountsChanged();
 }
 
 export async function createMerchantAccount(opts: {
@@ -120,16 +128,24 @@ export async function createMerchantAccount(opts: {
   }
   const merchant = data['merchant'];
   if (!merchant) throw 'استجابة غير صالحة من الخادم';
+  accountsChanged();
   return { merchant: mapAccount(merchant) };
 }
 
-export async function updateAccountActive(id: string, isActive: boolean): Promise<void> {
-  const { error } = await supabase
+/** يحدّث صف حساب واحد. RLS قد يمنع التحديث صامتاً (صفر صفوف)، ونجاح زائف يضلل المدير. */
+async function updateAccount(id: string, changes: Row, refusedMessage: string): Promise<void> {
+  const { data, error } = await supabase
     .from('profiles')
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
-    .eq('id', id);
+    .update({ ...changes, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select('id');
   if (error) throw translateError(error);
-  cacheBump('accounts');
+  if (!data || data.length === 0) throw refusedMessage;
+  accountsChanged();
+}
+
+export async function updateAccountActive(id: string, isActive: boolean): Promise<void> {
+  await updateAccount(id, { is_active: isActive }, 'تعذر تحديث حالة الحساب — تأكد من الصلاحيات');
 }
 
 export async function updateAccountPermissions(
@@ -137,12 +153,7 @@ export async function updateAccountPermissions(
   canEdit: boolean,
   canDelete: boolean,
 ): Promise<void> {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ can_edit: canEdit, can_delete: canDelete, updated_at: new Date().toISOString() })
-    .eq('id', id);
-  if (error) throw translateError(error);
-  cacheBump('accounts');
+  await updateAccount(id, { can_edit: canEdit, can_delete: canDelete }, 'لا تملك صلاحية تعديل هذا الحساب');
 }
 
 export interface AccountDetailsInput {
@@ -152,21 +163,11 @@ export interface AccountDetailsInput {
 
 /** يحدّث بيانات المستخدم من المدير: الاسم وحالة التفعيل (البريد لا يُعدَّل بعد الإنشاء). */
 export async function updateAccountDetails(id: string, input: AccountDetailsInput): Promise<void> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .update({
-      full_name: input.fullName,
-      is_active: input.isActive,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .select('id');
-  if (error) throw translateError(error);
-  // RLS قد يمنع التحديث صامتاً (صفر صفوف) — كلمة نجاح زائفة تضلل المدير
-  if (!data || data.length === 0) {
-    throw 'تعذر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير';
-  }
-  cacheBump('accounts');
+  await updateAccount(
+    id,
+    { full_name: input.fullName, is_active: input.isActive },
+    'تعذر تحديث بيانات المستخدم — تأكد من تسجيل الدخول بصلاحيات مدير',
+  );
 }
 
 /**
@@ -180,7 +181,7 @@ export async function promoteEmployeeToManager(employeeId: string): Promise<void
   });
   if (error) throw translateError(error);
   if (data === false) throw 'تعذرت عملية الترقية — تأكد أن الحساب موظف نشط';
-  cacheBump('accounts');
+  accountsChanged();
 }
 
 export async function adminResetPassword(accountId: string, newPassword: string): Promise<void> {
@@ -222,5 +223,3 @@ function functionErrorMessage(error: unknown, fallback: string): string {
   if (typeof details === 'string' && details.trim()) return details;
   return fallback;
 }
-
-export { getProfile, getProfileByEmail } from './profiles';

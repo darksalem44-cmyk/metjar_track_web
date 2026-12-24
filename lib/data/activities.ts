@@ -8,9 +8,11 @@ import type {
   DailyPoint,
   EventDetails,
   UserRole,
+  WeekDay,
 } from '@/lib/types';
 import { currencyLabels, translateError, unitLabels } from '@/lib/constants';
-import { formatPrice, formatUnit } from '@/lib/utils';
+import { formatPrice, formatUnit } from '@/lib/format';
+import { formatProductPrice, parseOptions } from '@/lib/trendsy/options';
 import type { Row } from './base';
 
 /** الدور المخزَّن فعلياً في activity_events.actor_role هو واحد من هذه القيم الثلاث فقط. */
@@ -18,7 +20,7 @@ export function normalizeRole(value: string | null | undefined): UserRole {
   return value === 'merchant' || value === 'manager' ? value : 'employee';
 }
 
-function zeroSummary(actorId: string): ActorSummary {
+export function zeroSummary(actorId: string): ActorSummary {
   return {
     actor_id: actorId,
     total: 0,
@@ -167,25 +169,13 @@ export async function getActorSummariesForActors(
     byRole.set(role, list);
   }
 
-  const merged: Record<string, ActorSummary> = {};
-  const errors: unknown[] = [];
-  await Promise.all(
-    [...byRole.entries()].map(async ([role, ids]) => {
-      try {
-        Object.assign(
-          merged,
-          await getActorSummaries({ actorIds: ids, actorRole: role, from: opts.from, to: opts.to }),
-        );
-      } catch (e) {
-        errors.push(e);
-      }
-    }),
+  // فشل دور واحد خطأ يُعرض: دمج الباقي وحده يُظهر أصفاراً كاذبة لأصحابه
+  const perRole = await Promise.all(
+    [...byRole.entries()].map(([role, ids]) =>
+      getActorSummaries({ actorIds: ids, actorRole: role, from: opts.from, to: opts.to }),
+    ),
   );
-
-  // فشل كل الأدوار = خطأ حقيقي (شبكة/صلاحيات) نُظهره بدل الأصفار الصامتة.
-  if (Object.keys(merged).length === 0 && errors.length === byRole.size) {
-    throw errors[0];
-  }
+  const merged: Record<string, ActorSummary> = Object.assign({}, ...perRole);
   if (Object.keys(merged).length > 0) return merged;
 
   // الدالة رجعت فارغة: نحاول الحساب المحلي قبل إظهار الأصفار.
@@ -257,7 +247,8 @@ export async function getTimeline(opts: {
     builder = builder.eq('entity_type', opts.filter.entityType);
   }
 
-  builder = builder.order('event_at', { ascending: false });
+  // id يثبّت ترتيب الأحداث المتزامنة، فلا يتكرر حدث ولا يسقط بين صفحتين
+  builder = builder.order('event_at', { ascending: false }).order('id');
 
   if (opts.limit != null) {
     builder = builder.range(opts.fromRow ?? 0, (opts.fromRow ?? 0) + opts.limit - 1);
@@ -267,15 +258,6 @@ export async function getTimeline(opts: {
   if (error) throw translateError(error);
   return (data ?? []).map(mapEvent);
 }
-
-// ─────────────── صور عرض/أيقونات للأنشطة ───────────────
-
-export const entityActionIcons: Record<ActivityEntityType, string> = {
-  store: 'store',
-  branch: 'branch',
-  product: 'product',
-};
-
 
 // ─────────────── تفاصيل الحدث (activity_events.details) ───────────────
 
@@ -296,7 +278,11 @@ export function readEventDetails(value: unknown): EventDetails {
   return {};
 }
 
-/** مفاتيح تقنية لا تُعرض للمستخدم (معرّفات، تواقيت نظام، مسارات صور، إحداثيات المستخدم). */
+/**
+ * مفاتيح تقنية لا تُعرض للمستخدم (معرّفات، تواقيت نظام، مسارات صور، إحداثيات المستخدم).
+ * اللقطة هي الصف كاملاً، ومعه actor_name وsoft_delete من المشغّل، وbulk_action من «ربط التصنيفات».
+ * الأصناف وخصائص ترندسي تُخزَّن برموزها، وتظهر أسماؤها في «الأصناف» وسعرها في «السعر».
+ */
 const hiddenDetailKeys = new Set([
   'id',
   'store_id',
@@ -316,50 +302,41 @@ const hiddenDetailKeys = new Set([
   'user_latitude',
   'user_longitude',
   'actual_distance',
+  'is_branch',
+  'is_main_branch',
+  'actor_name',
+  'soft_delete',
+  'bulk_action',
+  'logo_image_url',
+  'trendsy_category_id',
+  'trendsy_category_ids',
+  'extra_category_ids',
+  'trendsy_market_id',
+  'attributes',
+  'options',
 ]);
 
-/** ترتيب العرض المفضّل للحقول المعروفة في «تفاصيل النشاط». */
-const detailFieldOrder = [
-  'name',
-  'price',
-  'currency',
-  'unit_value',
-  'unit',
-  'variants',
-  'price_options',
-  'category',
-  'description',
-  'address',
-  'phone',
-  'commercial_register',
-  'branch_code',
-  'open_at',
-  'close_at',
-  'notes',
-  'shamcash_wallet_id',
-  'paymera_wallet_id',
-  'is_best_seller',
-  'is_active',
-  'latitude',
-  'longitude',
-];
-
+/** تسميات الحقول المعروفة بترتيب عرضها في «تفاصيل النشاط». */
 const detailFieldLabels: Record<string, string> = {
   name: 'الاسم',
+  name_en: 'الاسم بالإنجليزي',
   price: 'السعر',
   currency: 'العملة',
   unit_value: 'السعة',
   unit: 'الوحدة',
-  variants: 'المتغيرات',
+  variants: 'الأصناف',
   price_options: 'السعات الإضافية',
   category: 'التصنيف',
   description: 'الوصف',
+  description_en: 'الوصف بالإنجليزي',
+  contact_name: 'اسم الشخص المسؤول',
   address: 'العنوان',
   phone: 'الهاتف',
   commercial_register: 'السجل التجاري',
   branch_code: 'رمز الفرع',
   open_at: 'يفتح',
   close_at: 'يغلق',
+  closed_days: 'أيام العطلة',
   notes: 'ملاحظات',
   shamcash_wallet_id: 'محفظة شام كاش',
   paymera_wallet_id: 'محفظة بايميرا',
@@ -367,6 +344,21 @@ const detailFieldLabels: Record<string, string> = {
   is_active: 'مفعّل',
   latitude: 'خط العرض',
   longitude: 'خط الطول',
+  // حدث «ربط التصنيفات» الجماعي على المتجر
+  bulk_category: 'قسم المنتج عند التاجر',
+  bulk_target: 'تصنيف ترندسي',
+  bulk_count: 'عدد المنتجات المربوطة',
+};
+const knownDetailKeys = Object.keys(detailFieldLabels);
+
+const weekDayLabels: Record<WeekDay, string> = {
+  sat: 'السبت',
+  sun: 'الأحد',
+  mon: 'الاثنين',
+  tue: 'الثلاثاء',
+  wed: 'الأربعاء',
+  thu: 'الخميس',
+  fri: 'الجمعة',
 };
 
 function detailLabel(key: string): string {
@@ -377,14 +369,15 @@ function detailLabel(key: string): string {
 function formatDetailValue(key: string, value: unknown, details: EventDetails): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return value ? 'نعم' : 'لا';
+  const currency = String(details['currency'] ?? 'SYP');
   if (Array.isArray(value)) {
     if (value.length === 0) return '—';
     // المتغيرات نصوص قصيرة تُعرض كما هي، وباقي المصفوفات (الصور) بعددها فقط
     if (key === 'variants') return value.join('، ');
+    if (key === 'closed_days') return value.map((day) => weekDayLabels[day as WeekDay] ?? day).join('، ');
     if (key === 'price_options') {
-      const code = String(details['currency'] ?? 'SYP') as CurrencyCode;
       return value
-        .map((o) => `${formatUnit(Number(o?.unit_value), String(o?.unit ?? ''), unitLabels)}: ${formatPrice(Number(o?.price), currencyLabels[code] ?? code)}`)
+        .map((o) => `${formatUnit(Number(o?.unit_value), String(o?.unit ?? ''))}: ${formatPrice(Number(o?.price), currency)}`)
         .join('، ');
     }
     return `${value.length} عنصر`;
@@ -394,8 +387,12 @@ function formatDetailValue(key: string, value: unknown, details: EventDetails): 
   if (key === 'price') {
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) return String(value);
-    const code = String(details['currency'] ?? 'SYP') as CurrencyCode;
-    return formatPrice(numeric, currencyLabels[code] ?? code);
+    const options = parseOptions(details['options']);
+    if (options.length > 0) {
+      return formatProductPrice({ id: '', price: numeric, currency, variants: [], priceOptions: [], options });
+    }
+    // العمود لا يقبل الفراغ: الصفر يعني منتجاً بلا سعر
+    return numeric > 0 ? formatPrice(numeric, currency) : 'بلا سعر';
   }
 
   const text = String(value).trim();
@@ -436,8 +433,8 @@ export function eventDetailFields(rawDetails: unknown): { label: string; value: 
   const details = readEventDetails(rawDetails);
   const keys = Object.keys(details).filter((k) => !hiddenDetailKeys.has(k));
   const ordered = [
-    ...detailFieldOrder.filter((k) => keys.includes(k)),
-    ...keys.filter((k) => !detailFieldOrder.includes(k)),
+    ...knownDetailKeys.filter((k) => keys.includes(k)),
+    ...keys.filter((k) => !knownDetailKeys.includes(k)),
   ];
   return ordered
     .map((key) => ({ label: detailLabel(key), value: formatDetailValue(key, details[key], details) }))
