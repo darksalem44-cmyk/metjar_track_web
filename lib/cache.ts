@@ -169,17 +169,19 @@ export function cacheKey(domain: string, suffix: string): string {
  * - تجلب النسخة الجديدة من الشبكة وتُخزّن وتُطبّق عند وصولها (المصدر 'network').
  * - فشل الشبكة مع وجود نسخة مخزنة يُبقي المعروض ولا يرمي خطأ.
  * - فشل الشبكة بلا نسخة مخزنة يرمي الخطأ ليُظهره الصفحة كالمعتاد.
+ * - isComplete: نسخة تعذّر جزء منها تُعرض ولا تُخزّن.
  */
 export async function cachedLoad<T>(
   key: string,
   fetcher: () => Promise<T>,
   apply: (data: T, source: 'cache' | 'network') => void,
+  isComplete: (data: T) => boolean = () => true,
 ): Promise<void> {
   const cached = cacheGet<T>(key);
   if (cached !== null) apply(cached, 'cache');
   try {
     const data = await fetcher();
-    cacheSet(key, data);
+    if (isComplete(data)) cacheSet(key, data);
     apply(data, 'network');
   } catch (error) {
     if (cached === null) throw error;

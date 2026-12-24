@@ -1,4 +1,14 @@
-/** أدوات تنزيل وطباعة في المتصفح — بلا أي حزم إضافية. */
+/** أدوات تصدير وتنزيل وطباعة — بلا أي حزم إضافية. */
+
+/** سطر CSV للتقارير التي تُفتح في Excel: كل خلية بين علامتي تنصيص، وما يبدأ كصيغة يُعطَّل. */
+export function csvRow(cells: unknown[]): string {
+  return cells
+    .map((value) => {
+      const text = String(value ?? '');
+      return `"${(/^[=+\-@\t]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+    })
+    .join(',');
+}
 
 /** ينزّل نصاً كملف (يُضاف BOM حتى يقرأ Excel العربية بشكل صحيح). */
 export function downloadTextFile(

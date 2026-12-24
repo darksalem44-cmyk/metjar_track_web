@@ -28,17 +28,37 @@ export function missingLabel(code: string): string {
 }
 
 /** فلتر «الحالة» في قائمة المنتجات. */
-export type ReadinessFilter = 'ready' | 'incomplete' | ProductMissingCode;
+export type ReadinessFilter = 'ready' | 'incomplete' | 'unexportable' | ProductMissingCode;
 
-export const readinessFilterOptions: { value: ReadinessFilter | ''; label: string }[] = [
+/** المنتجات التي ينقصها الرمز: الفلتر يعرض ما فيه النقص، فلا تصلح له نصوص «ينقصه لترندسي». */
+const missingFilterLabels: Record<ProductMissingCode, string> = {
+  name: 'بلا اسم أو اسمه أطول من 200 حرف',
+  description: 'بلا وصف عربي',
+  category: 'بلا تصنيف ترندسي',
+  store_category: 'تصنيفه خارج تصنيفات المتجر',
+  attributes: 'تنقصه تفاصيل إلزامية',
+  images: 'بلا صور',
+  price: 'بلا سعر أو في سعره كسور',
+  currency: 'سعره ليس بالليرة السورية',
+  unit: 'وحدة بيعه لا يقبلها ترندسي',
+};
+
+const filterOptions: { value: ReadinessFilter | ''; label: string }[] = [
   { value: '', label: 'الكل' },
   { value: 'ready', label: 'جاهز لترندسي' },
   { value: 'incomplete', label: 'ينقصه شيء' },
-  ...(Object.entries(productMissingLabels) as [ProductMissingCode, string][]).map(([value, label]) => ({ value, label })),
+  // ينقصه شيء غير العملة: العملة الأجنبية تُحوَّل عند التصدير
+  { value: 'unexportable', label: 'غير جاهز للتصدير' },
+  ...(Object.entries(missingFilterLabels) as [ProductMissingCode, string][]).map(([value, label]) => ({ value, label })),
 ];
 
+/** «غير جاهز للتصدير» يفتحه رابط شاشة التصدير، فلا يظهر بين الخيارات إلا وهو المختار. */
+export function readinessFilterOptions(current?: ReadinessFilter) {
+  return filterOptions.filter(({ value }) => value !== 'unexportable' || value === current);
+}
+
 export function isReadinessFilter(value: unknown): value is ReadinessFilter {
-  return !!value && readinessFilterOptions.some((o) => o.value === value);
+  return !!value && filterOptions.some((o) => o.value === value);
 }
 
 /** شارة البطاقة: «جاهز» أو «ينقصه n»، أو null إن لم تصل الحالة مع الصف. */

@@ -2,11 +2,11 @@
 import type { AttributeValue, Product, ProductOption, CurrencyCode, PriceOption } from '@/lib/types';
 import { translateError } from '@/lib/constants';
 import { cacheBump, cachedCount, cacheKey } from '@/lib/cache';
-import { effectiveOptions, legacyColumns, parseOptions, serialiseOptions } from '@/lib/trendsy/options';
+import { effectiveOptions, legacyColumns, parseOptions, sameOptions, serialiseOptions } from '@/lib/trendsy/options';
 import { parseValues, serialiseValues } from '@/lib/trendsy/values';
-import { emptyLabels, indexReference, type TrendsyLabels } from '@/lib/trendsy/reference';
+import { indexReference, type TrendsyLabels } from '@/lib/trendsy/reference';
 import type { ReadinessFilter } from '@/lib/trendsy/missing';
-import { COUNT_TTL_MS, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import { changedColumns, COUNT_TTL_MS, insertOnce, resolvePage, type Row, type PageParams, type PageResult } from './base';
 import { getTrendsyReferenceState, loadTrendsyReference } from './trendsyReference';
 
 /** الأعمدة التي يقرؤها mapProduct — تمنع سحب JSON كامل لكل منتج في كل صفحة. */
@@ -35,6 +35,7 @@ export function mapProduct(row: Row): Product {
     createdBy: row.created_by ?? '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    storeName: row.stores?.name ?? undefined,
     nameEn: row.name_en ?? undefined,
     descriptionEn: row.description_en ?? undefined,
     trendsyCategoryId: row.trendsy_category_id ?? undefined,
@@ -61,8 +62,6 @@ export interface ProductFilter {
   branchId?: string;
   /** حالة المنتج في ترندسي، أو رمز ما ينقصه. */
   readiness?: ReadinessFilter;
-  /** اختصار readiness: 'price' (المنتجات غير المسعّرة). */
-  unpricedOnly?: boolean;
 }
 
 export type ProductListParams = ProductFilter & PageParams;
@@ -74,12 +73,12 @@ interface FilterBuilder {
   neq(column: string, value: string): FilterBuilder;
   in(column: string, values: string[]): FilterBuilder;
   contains(column: string, value: string[]): FilterBuilder;
+  not(column: string, operator: string, value: string): FilterBuilder;
 }
 
 /** يضيف الفلاتر إلى استعلام القائمة أو العدّ ويعيده بنوعه. */
 function applyFilter<Q>(query: Q, filter: ProductFilter): Q {
-  const { search, storeIds, storeId, branchId, unpricedOnly } = filter;
-  const readiness = filter.readiness ?? (unpricedOnly ? 'price' : undefined);
+  const { search, storeIds, storeId, branchId, readiness } = filter;
   let q = query as FilterBuilder;
   if (search?.trim()) q = q.ilike('name', `%${search.trim()}%`);
   if (storeId?.trim()) q = q.eq('store_id', storeId);
@@ -87,6 +86,7 @@ function applyFilter<Q>(query: Q, filter: ProductFilter): Q {
   if (storeIds) q = q.in('store_id', storeIds);
   if (readiness === 'ready') q = q.eq('trendsy_missing', '{}');
   else if (readiness === 'incomplete') q = q.neq('trendsy_missing', '{}');
+  else if (readiness === 'unexportable') q = q.not('trendsy_missing', 'cd', '{currency}');
   else if (readiness) q = q.contains('trendsy_missing', [readiness]);
   return q as Q;
 }
@@ -96,7 +96,7 @@ function applyFilter<Q>(query: Q, filter: ProductFilter): Q {
  * (deleted_at != null) فيبقى القوائم والعدّ متطابقين مع تطبيق الموبايل —
  * الذي يقرأ منتجات كل متجر عبر سجل المتجر الحي فقط.
  */
-const LIVE_STORE_EMBED = 'stores!inner(id)';
+const LIVE_STORE_EMBED = 'stores!inner(id, name)';
 
 export async function fetchAllProducts(params: ProductListParams): Promise<PageResult<Product>> {
   const { page, pageSize, ...filter } = params;
@@ -191,43 +191,23 @@ export interface ProductInput {
   extraCategoryIds?: string[];
   attributes?: AttributeValue[];
   /** ما يُباع من المنتج. تُشتق منها الأعمدة القديمة (price وunit وvariants وprice_options). */
-  options?: ProductOption[];
-  // بديل options للنماذج التي ما زالت تجمع الحقول القديمة
-  price?: number;
-  unitValue?: number;
-  unit?: string;
-  variants?: string[];
-  priceOptions?: PriceOption[];
-}
-
-/** يحذف الفراغات والمتغيرات الفارغة والمكررة (قيد products_variants_no_blank_check). */
-export function cleanVariants(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
-function inputOptions(input: ProductInput): ProductOption[] {
-  if (input.options) return input.options;
-  return effectiveOptions({
-    id: '',
-    price: input.price ?? 0,
-    unit: input.unit,
-    unitValue: input.unitValue,
-    variants: cleanVariants(input.variants ?? []),
-    priceOptions: input.priceOptions ?? [],
-    options: [],
-  });
+  options: ProductOption[];
 }
 
 /** أسماء الخيارات العربية لازمة لعمود variants القديم فقط، فلا يوقف غيابُ المراجع الحفظ ولا يؤخّره. */
-async function legacyLabels(): Promise<TrendsyLabels> {
-  if (getTrendsyReferenceState().error) return emptyLabels;
-  return loadTrendsyReference().then(indexReference).catch(() => emptyLabels);
+async function legacyLabels(): Promise<TrendsyLabels | null> {
+  if (getTrendsyReferenceState().error) return null;
+  return loadTrendsyReference().then(indexReference).catch(() => null);
 }
 
-/** أعمدة المنتج للإدخال والتعديل معاً. */
-async function toRow(input: ProductInput, productId?: string): Promise<Row> {
-  const options = inputOptions(input);
-  const labels = await legacyLabels();
+/** الأصناف وما يُشتق منها كما تُخزَّن: رقم كُتب «50.» يُحفظ «50»، واسم صنفه في variants كذلك. */
+async function optionColumns(options: ProductOption[], productId?: string): Promise<Row> {
+  const stored = serialiseOptions(options, productId);
+  return { options: stored, ...legacyColumns(parseOptions(stored), await legacyLabels()) };
+}
+
+/** أعمدة المنتج للإدخال والتعديل معاً، ما عدا الأصناف. */
+function toRow(input: ProductInput): Row {
   return {
     store_id: input.storeId,
     branch_id: input.branchId || null,
@@ -237,8 +217,6 @@ async function toRow(input: ProductInput, productId?: string): Promise<Row> {
     description: input.description || null,
     category: input.category || null,
     is_best_seller: input.isBestSeller,
-    options: serialiseOptions(options, productId),
-    ...legacyColumns(options, labels),
     ...(input.nameEn !== undefined && { name_en: input.nameEn || null }),
     ...(input.descriptionEn !== undefined && { description_en: input.descriptionEn || null }),
     ...(input.trendsyCategoryId !== undefined && { trendsy_category_id: input.trendsyCategoryId || null }),
@@ -247,24 +225,51 @@ async function toRow(input: ProductInput, productId?: string): Promise<Row> {
   };
 }
 
-export async function createProduct(input: ProductInput, createdBy: string): Promise<Product> {
-  const row = { ...(await toRow(input)), created_by: createdBy };
-  const { data, error } = await supabase.from('products').insert(row).select(PRODUCT_COLUMNS).single();
-  if (error) throw translateError(error);
-  cacheBump('products');
-  return mapProduct(data);
+/** معرّفات المنتجات التي أُنشئت في هذه الجلسة أو تُنشأ الآن. */
+const createdIds = new Set<string>();
+
+/** مسودة بهذا المعرّف حُفظ منتجها أو يُحفظ الآن: حفظ منتج آخر به يكتب فوقه. */
+export function isProductCreated(id: string): boolean {
+  return createdIds.has(id);
 }
 
-export async function updateProduct(id: string, input: ProductInput): Promise<Product> {
-  const row = { ...(await toRow(input, id)), updated_at: new Date().toISOString() };
+/** id يولّده النموذج مرة لكل مسودة ويرسله مع كل محاولة، فلا تنشئ الإعادة منتجاً ثانياً. */
+export async function createProduct(input: ProductInput, createdBy: string, id: string): Promise<Product> {
+  createdIds.add(id);
+  try {
+    const row = { ...toRow(input), ...(await optionColumns(input.options)), id, created_by: createdBy };
+    const { saved, outdated } = await insertOnce('products', row, PRODUCT_COLUMNS);
+    cacheBump('products');
+    // ما كُتب بعد المحاولة التي وصلت تعديلٌ على ما حُفظ فيها
+    return outdated ? await updateProduct(id, input, mapProduct(saved)) : mapProduct(saved);
+  } catch (error) {
+    createdIds.delete(id);
+    throw error;
+  }
+}
+
+/** current: المنتج كما هو محفوظ الآن. تُرسل الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
+export async function updateProduct(id: string, input: ProductInput, current: Product): Promise<Product> {
+  const row: Row = changedColumns(toRow(input), toRow(current)) ?? {};
+  // أعمدة البيع (العملة والأصناف وما يُشتق منها) معاً أو لا شيء: أي عمود منها بلا options يبدو لقاعدة البيانات
+  // كتابةَ نسخة قديمة فتعدّل الأصناف بنفسها
+  if ('currency' in row || !sameOptions(input.options, effectiveOptions(current))) {
+    Object.assign(row, await optionColumns(input.options, id));
+  }
+  if (Object.keys(row).length === 0) return current;
+
+  row.updated_at = new Date().toISOString();
   const { data, error } = await supabase.from('products').update(row).eq('id', id).select(PRODUCT_COLUMNS).single();
   if (error) throw translateError(error);
   cacheBump('products');
   return mapProduct(data);
 }
 
+/** يرمي السبب إن لم يُحذف شيء، فلا تُحذف صور منتج باقٍ. */
 export async function deleteProduct(productId: string): Promise<void> {
-  const { error } = await supabase.from('products').delete().eq('id', productId);
+  const { data, error } = await supabase.from('products').delete().eq('id', productId).select('id');
   if (error) throw translateError(error);
   cacheBump('products');
+  // صف يراه المستخدم ولا يملك حذفه تتخطاه قاعدة البيانات بلا خطأ
+  if (data.length === 0) throw (await fetchProductById(productId)) ? 'لا تملك صلاحية حذف هذا المنتج' : 'المنتج غير موجود';
 }

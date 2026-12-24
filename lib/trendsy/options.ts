@@ -1,6 +1,6 @@
 import { formatPrice, formatUnit } from '@/lib/format';
 import type { Product, ProductOption } from '@/lib/types';
-import type { TrendsyLabels } from './reference';
+import { emptyLabels, type TrendsyLabels } from './reference';
 import { parseValues, serialiseValues, unknownKeys, valueText } from './values';
 
 export const MAX_OPTIONS = 100;
@@ -40,25 +40,35 @@ export function parseOptions(raw: unknown): ProductOption[] {
     });
 }
 
+function serialiseOption(o: ProductOption): Record<string, unknown> {
+  // قيد قاعدة البيانات: الوحدة وكميتها معاً أو لا شيء
+  const hasUnit = !!o.unit && o.unitValue !== null && o.unitValue > 0;
+  return {
+    ...o.extra,
+    key: o.key,
+    name: o.name?.trim() || null,
+    values: serialiseValues(o.values),
+    price: o.price,
+    compare_at: o.compareAt,
+    stock_qty: o.trackQuantity ? o.stockQty : null,
+    track_quantity: o.trackQuantity,
+    sku: o.sku?.trim() || null,
+    unit: hasUnit ? o.unit : null,
+    unit_value: hasUnit ? o.unitValue : null,
+  };
+}
+
 /** الأصناف بصيغة التخزين. المفاتيح المولّدة من الأعمدة القديمة تُستبدل بمعرّفات جديدة. */
 export function serialiseOptions(options: ProductOption[], productId?: string): Record<string, unknown>[] {
-  return options.map((o) => {
-    // قيد قاعدة البيانات: الوحدة وكميتها معاً أو لا شيء
-    const hasUnit = !!o.unit && o.unitValue !== null && o.unitValue > 0;
-    return {
-      ...o.extra,
-      key: UUID.test(o.key) && o.key !== productId ? o.key : crypto.randomUUID(),
-      name: o.name?.trim() || null,
-      values: serialiseValues(o.values),
-      price: o.price,
-      compare_at: o.compareAt,
-      stock_qty: o.trackQuantity ? o.stockQty : null,
-      track_quantity: o.trackQuantity,
-      sku: o.sku?.trim() || null,
-      unit: hasUnit ? o.unit : null,
-      unit_value: hasUnit ? o.unitValue : null,
-    };
-  });
+  return options.map((o) => ({
+    ...serialiseOption(o),
+    key: UUID.test(o.key) && o.key !== productId ? o.key : crypto.randomUUID(),
+  }));
+}
+
+/** هل تُخزَّن القائمتان بالصورة نفسها؟ */
+export function sameOptions(a: ProductOption[], b: ProductOption[]): boolean {
+  return JSON.stringify(a.map(serialiseOption)) === JSON.stringify(b.map(serialiseOption));
 }
 
 // ─────────────── القراءة ───────────────
@@ -120,17 +130,22 @@ export function optionTitle(option: ProductOption, index: number, labels: Trends
 
 // ─────────────── الأعمدة القديمة ───────────────
 
-/** الأعمدة التي تقرؤها النسخ الأقدم من التطبيقين، مشتقة من الأصناف. */
-export function legacyColumns(options: ProductOption[], labels: TrendsyLabels) {
+/**
+ * الأعمدة التي تقرؤها النسخ الأقدم من التطبيقين، مشتقة من الأصناف. labels: null حين لا تتوفر المراجع:
+ * رموز القيم ليست أسماء أصناف، فيغيب عندها variants ويبقى المخزّن كما هو.
+ */
+export function legacyColumns(options: ProductOption[], labels: TrendsyLabels | null) {
   const prices = options.map((o) => o.price ?? 0);
   const [first] = options;
   const hasUnit = !!first?.unit && first.unitValue !== null && first.unitValue > 0;
   const named = options.length > 1 || !!first?.name?.trim();
+  const variants = named ? [...new Set(options.map((o) => optionLabel(o, labels ?? emptyLabels)).filter(Boolean))] : [];
+  const readable = !!labels || !named || options.every((o) => o.name?.trim());
   return {
     price: prices.length > 0 && prices.every((p) => p > 0) ? Math.min(...prices) : 0,
     unit_value: hasUnit ? first.unitValue : null,
     unit: hasUnit ? first.unit : null,
-    variants: named ? [...new Set(options.map((o) => optionLabel(o, labels)).filter(Boolean))] : [],
+    ...(readable && { variants }),
     price_options: [] as { unit_value: number; unit: string; price: number }[],
   };
 }
@@ -164,10 +179,4 @@ export function productPrice(product: PriceSource): ProductPrice {
 
 export function formatProductPrice(product: PriceSource): string {
   return productPrice(product).text;
-}
-
-/** أقل وأعلى سعر بين الأصناف المسعّرة (صفر لمنتج بلا سعر). */
-export function priceRange(product: OptionSource): { min: number; max: number } {
-  const prices = effectiveOptions(product).map((o) => o.price ?? 0).filter((p) => p > 0);
-  return prices.length > 0 ? { min: Math.min(...prices), max: Math.max(...prices) } : { min: 0, max: 0 };
 }

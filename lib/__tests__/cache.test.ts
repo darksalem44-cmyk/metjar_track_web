@@ -87,6 +87,14 @@ describe('cachedLoad', () => {
     expect(cacheGet('k1')).toEqual({ n: 1 });
   });
 
+  it('نسخة ناقصة تُعرض ولا تُخزَّن فوق الكاملة', async () => {
+    cacheSet('k1', { part: 5 });
+    const apply = vi.fn();
+    await cachedLoad<{ part: number | null }>('k1', async () => ({ part: null }), apply, (data) => data.part !== null);
+    expect(apply.mock.calls).toEqual([[{ part: 5 }, 'cache'], [{ part: null }, 'network']]);
+    expect(cacheGet('k1')).toEqual({ part: 5 });
+  });
+
   it('فشل بلا كاش يرمي الخطأ للصفحة', async () => {
     const apply = vi.fn();
     await expect(cachedLoad('k2', offline, apply)).rejects.toThrow('offline');

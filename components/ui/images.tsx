@@ -1,11 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { translateError } from '@/lib/constants';
 import { IMAGE_ACCEPT, type ImageKind } from '@/lib/image-prepare';
 import { deleteImageObjects, isStoredPath, resolveImageUrl, uploadImage } from '@/lib/supabase';
 import { toastError } from '@/lib/toast';
-import { cn } from '@/lib/utils';
+import { cn, countText } from '@/lib/utils';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, Plus, X, Loader2 } from 'lucide-react';
 import { Modal } from './modals';
 
@@ -85,7 +86,7 @@ function Thumb({
         <ResolvedImage src={src} alt="" className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]" />
       </button>
       {isCover && (
-        <span className="absolute inset-x-0 bottom-0 bg-[var(--primary)] py-1 text-center text-[10px] font-bold leading-none text-white pointer-events-none">
+        <span className="absolute inset-x-0 bottom-0 bg-[var(--primary)] py-1 text-center text-[10px] font-bold leading-none text-[var(--on-primary)] pointer-events-none">
           الغلاف
         </span>
       )}
@@ -93,7 +94,7 @@ function Thumb({
         <button
           type="button"
           onClick={onMakeCover}
-          className="absolute inset-x-0 bottom-0 bg-black/55 py-1 text-center text-[10px] font-semibold leading-none text-white backdrop-blur-sm hover:bg-[var(--primary)]"
+          className="absolute inset-x-0 bottom-0 bg-black/55 py-1 text-center text-[10px] font-semibold leading-none text-white backdrop-blur-sm hover:bg-[var(--primary)] hover:text-[var(--on-primary)]"
         >
           اجعلها الغلاف
         </button>
@@ -109,19 +110,15 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       aria-label="إزالة الصورة"
-      className="absolute top-1.5 end-1.5 grid place-items-center w-6 h-6 rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-[var(--error)] active:scale-90"
+      className="absolute top-1.5 end-1.5 grid place-items-center w-6 h-6 rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-[var(--error)] hover:text-[var(--on-error)] active:scale-90"
     >
       <X className="w-3.5 h-3.5" />
     </button>
   );
 }
 
-/** «صورة واحدة»، «صورتين»، «5 صور»، «12 صورة» — بعد «تعذّر رفع» و«لم تُضف». */
-function imagesCount(n: number): string {
-  if (n === 1) return 'صورة واحدة';
-  if (n === 2) return 'صورتين';
-  return n <= 10 ? `${n} صور` : `${n} صورة`;
-}
+/** بعد «تعذّر رفع» و«تعذّرت إضافة». */
+const imagesCount = (n: number) => countText(n, 'صورة واحدة', 'صورتين', 'صور', 'صورة');
 
 /**
  * لنموذج فيه أكثر من منتقي صور: هل يوجد رفع جارٍ في أي منها؟
@@ -142,7 +139,8 @@ interface UploadOptions {
 
 /**
  * رفع ملفات واحداً بعد آخر. كل صورة تكتمل تصل فوراً إلى onUploaded، فلا تضيع بفشل
- * التي بعدها، والفاشلة تُعرض أسبابها. صورة اكتملت بعد إغلاق النموذج تُحذف من التخزين.
+ * التي بعدها، والفاشلة تُعرض أسبابها. إغلاق النموذج يوقف الباقي ويقول كم صورة لم تُضف، والتي
+ * اكتملت بعده تُحذف من التخزين.
  */
 function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -156,13 +154,16 @@ function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
 
   const upload = async (files: File[], onUploaded: (path: string) => void) => {
     const failures: string[] = [];
+    let added = 0;
     onUploadingChange?.(true);
     for (let i = 0; i < files.length && mounted.current; i++) {
       setProgress({ done: i, total: files.length });
       try {
         const path = await uploadImage(folder, files[i], kind);
-        if (mounted.current) onUploaded(path);
-        else deleteImageObjects([path]).catch(() => {});
+        if (mounted.current) {
+          onUploaded(path);
+          added += 1;
+        } else deleteImageObjects([path]).catch(() => {});
       } catch (error) {
         failures.push(translateError(error));
       }
@@ -172,6 +173,8 @@ function useImageUpload({ folder, kind, onUploadingChange }: UploadOptions) {
     if (failures.length > 0) {
       toastError(`تعذّر رفع ${imagesCount(failures.length)}: ${[...new Set(failures)].join('، ')}`, 6000);
     }
+    const dropped = files.length - added - failures.length;
+    if (dropped > 0) toastError(`تعذّرت إضافة ${imagesCount(dropped)}: أُغلق النموذج قبل اكتمال الرفع`, 6000);
   };
 
   return { progress, upload };
@@ -233,7 +236,10 @@ export function ImagePicker({
     if (files.length === 0) return;
     const accepted = files.slice(0, Math.max(0, max - value.length));
     if (accepted.length < files.length) {
-      toastError(`لم تُضف ${imagesCount(files.length - accepted.length)}: الحد الأقصى ${imagesCount(max)}`, 6000);
+      toastError(
+        `لم تُقبل كل الصور: الحد الأقصى ${imagesCount(max)}، وزاد عنه ${files.length - accepted.length}`,
+        6000,
+      );
     }
     if (accepted.length > 0) await upload(accepted, (path) => change((current) => [...current, path]));
   };
@@ -358,9 +364,149 @@ export function SingleImagePicker({
   );
 }
 
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** تكبير الصورة، وإزاحتها بالبكسل عن مركز إطارها. */
+export interface ImageZoom extends Point {
+  scale: number;
+}
+
+export const WHOLE_IMAGE: ImageZoom = { scale: 1, x: 0, y: 0 };
+const MAX_ZOOM = 5;
+const DOUBLE_TAP_ZOOM = 2.5;
+const DOUBLE_TAP_MS = 300;
+/** حركة أقصر من هذه (بالبكسل) نقرة لا سحب. */
+const TAP_SLOP = 10;
+const SWIPE_DISTANCE = 45;
+
+type Frame = Pick<DOMRect, 'width' | 'height'>;
+
+/** يزيح الصورة المكبّرة ولا يُدخل حافتها إطارها. */
+export function panImage({ scale, x, y }: ImageZoom, dx: number, dy: number, frame: Frame): ImageZoom {
+  const limit = (offset: number, size: number) => {
+    const max = (size * (scale - 1)) / 2;
+    return Math.min(max, Math.max(-max, offset));
+  };
+  return { scale, x: limit(x + dx, frame.width), y: limit(y + dy, frame.height) };
+}
+
+/** يضاعف التكبير بمقدار factor، والنقطة at (من مركز الإطار) ثابتة في مكانها تحت الإصبع. */
+export function zoomImage(zoom: ImageZoom, factor: number, at: Point, frame: Frame): ImageZoom {
+  const scale = Math.min(MAX_ZOOM, Math.max(1, zoom.scale * factor));
+  const growth = scale / zoom.scale;
+  return panImage({ scale, x: at.x - (at.x - zoom.x) * growth, y: at.y - (at.y - zoom.y) * growth }, 0, 0, frame);
+}
+
+/** 1 التالية و-1 السابقة: التالية على يسار الحالية، فالسحب نحو اليمين يأتي بها. 0 = ليس سحباً أفقياً. */
+export function swipeStep(dx: number, dy: number): 1 | -1 | 0 {
+  if (Math.abs(dx) < SWIPE_DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+  return dx > 0 ? 1 : -1;
+}
+
 /**
- * عارض الصور: السابق والتالي وعدّاد، ومفاتيح الأسهم (الأيسر = التالي، باتجاه القراءة).
- * index = null مغلق.
+ * صورة العارض: نقرتان أو عجلة الفأرة أو إصبعان للتكبير، والسحب يحرّك المكبّرة وينتقل بين غيرها.
+ * صفحة التطبيق نفسها تمنع تكبير المتصفح (viewport)، فالتكبير هنا بتحويل CSS.
+ */
+function ZoomableImage({ src, onSwipe }: { src: string; onSwipe: (step: 1 | -1) => void }) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(WHOLE_IMAGE);
+  /** مواضع الأصابع على الصورة الآن. */
+  const fingers = useRef(new Map<number, Point>());
+  const gesture = useRef({ start: { x: 0, y: 0 }, pinched: false });
+  const lastTap = useRef({ time: -Infinity, x: 0, y: 0 });
+
+  /** موضع المؤشر من مركز الإطار، ومقاس الإطار. */
+  const locate = (e: { clientX: number; clientY: number }) => {
+    const frame = frameRef.current!.getBoundingClientRect();
+    return { frame, at: { x: e.clientX - frame.left - frame.width / 2, y: e.clientY - frame.top - frame.height / 2 } };
+  };
+
+  const onWheel = useEffectEvent((e: WheelEvent) => {
+    const { at, frame } = locate(e);
+    const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 33 : e.deltaY;
+    // إصبعان على لوحة اللمس يصلان عجلةً مع ctrl وبخطوات أصغر
+    const factor = Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.002));
+    setZoom((current) => zoomImage(current, factor, at, frame));
+  });
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element) return;
+    // مستمع React للعجلة لا يستطيع منع تمرير الصفحة وتكبيرها
+    const listener = (e: WheelEvent) => {
+      e.preventDefault();
+      onWheel(e);
+    };
+    element.addEventListener('wheel', listener, { passive: false });
+    return () => element.removeEventListener('wheel', listener);
+  }, []);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const { at } = locate(e);
+    if (fingers.current.size === 0) gesture.current = { start: at, pinched: false };
+    else gesture.current.pinched = true;
+    fingers.current.set(e.pointerId, at);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const from = fingers.current.get(e.pointerId);
+    if (!from) return;
+    const { at, frame } = locate(e);
+    const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1];
+    fingers.current.set(e.pointerId, at);
+    const [dx, dy] = [at.x - from.x, at.y - from.y];
+    if (!other) {
+      setZoom((current) => panImage(current, dx, dy, frame));
+      return;
+    }
+    const spread = (p: Point) => Math.hypot(p.x - other.x, p.y - other.y);
+    const factor = spread(from) > 0 ? spread(at) / spread(from) : 1;
+    const middle = { x: (from.x + other.x) / 2, y: (from.y + other.y) / 2 };
+    setZoom((current) => panImage(zoomImage(current, factor, middle, frame), dx / 2, dy / 2, frame));
+  };
+
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (!fingers.current.delete(e.pointerId) || fingers.current.size > 0 || gesture.current.pinched) return;
+    const { at, frame } = locate(e);
+    const { start } = gesture.current;
+    if (Math.hypot(at.x - start.x, at.y - start.y) < TAP_SLOP) {
+      const tap = lastTap.current;
+      const double = e.timeStamp - tap.time < DOUBLE_TAP_MS && Math.hypot(at.x - tap.x, at.y - tap.y) < TAP_SLOP * 3;
+      lastTap.current = { time: double ? -Infinity : e.timeStamp, ...at };
+      if (double) setZoom(zoom.scale > 1 ? WHOLE_IMAGE : zoomImage(zoom, DOUBLE_TAP_ZOOM, at, frame));
+      return;
+    }
+    const step = zoom.scale === 1 && e.pointerType !== 'mouse' ? swipeStep(at.x - start.x, at.y - start.y) : 0;
+    if (step) onSwipe(step);
+  };
+
+  return (
+    <div
+      ref={frameRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={(e) => fingers.current.delete(e.pointerId)}
+      onDragStart={(e) => e.preventDefault()}
+      className={cn(
+        'min-w-0 flex-1 touch-none select-none overflow-hidden rounded-xl bg-[var(--surface-variant)]',
+        zoom.scale > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in',
+      )}
+    >
+      <div style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>
+        <ResolvedImage src={src} alt="" className="min-h-40 max-h-[65vh] w-full object-contain" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * عارض الصور: السابق والتالي وعدّاد، والسحب على الشاشة، ومفاتيح الأسهم (الأيسر = التالي،
+ * باتجاه القراءة). index = null مغلق.
  */
 export function ImageGallery({
   images,
@@ -374,36 +520,35 @@ export function ImageGallery({
   title?: string;
 }) {
   const current = index === null ? undefined : images[index];
-  const navigable = !!current && images.length > 1;
+  const open = !!current;
+  const navigable = open && images.length > 1;
 
   const step = (delta: number) => {
-    if (index !== null) onIndexChange((index + delta + images.length) % images.length);
+    if (index !== null && navigable) onIndexChange((index + delta + images.length) % images.length);
   };
-  const onArrow = useEffectEvent((delta: number) => step(delta));
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') step(1);
+    else if (e.key === 'ArrowRight') step(-1);
+  });
 
   useEffect(() => {
-    if (!navigable) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') onArrow(1);
-      else if (e.key === 'ArrowRight') onArrow(-1);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [navigable]);
+    if (!open) return;
+    const listener = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [open]);
 
-  return (
-    <Modal open={!!current} onClose={() => onIndexChange(null)} title={title} maxWidth={640}>
+  if (!open) return null;
+  // في body لا مكانه: حركة البطاقات (transform) تحبس النوافذ الثابتة داخلها
+  return createPortal(
+    <Modal open onClose={() => onIndexChange(null)} title={title} maxWidth={640}>
       <div className="flex items-center gap-2">
         {navigable && (
           <button type="button" onClick={() => step(-1)} aria-label="الصورة السابقة" className="btn-nav">
             <ChevronRight className="w-4 h-4" />
           </button>
         )}
-        <ResolvedImage
-          src={current}
-          alt=""
-          className="flex-1 min-w-0 min-h-40 max-h-[65vh] object-contain rounded-xl bg-[var(--surface-variant)]"
-        />
+        <ZoomableImage key={index} src={current} onSwipe={step} />
         {navigable && (
           <button type="button" onClick={() => step(1)} aria-label="الصورة التالية" className="btn-nav">
             <ChevronLeft className="w-4 h-4" />
@@ -415,7 +560,8 @@ export function ImageGallery({
           {index + 1} / {images.length}
         </p>
       )}
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }
 
@@ -434,6 +580,7 @@ export function ImageRow({
           key={i}
           type="button"
           onClick={() => onOpen(i)}
+          aria-label={`تكبير الصورة ${i + 1}`}
           className="group w-20 h-20 shrink-0 rounded-[14px] overflow-hidden border border-[var(--border)] shadow-[var(--shadow-xs)] transition-[box-shadow,border-color,transform] duration-[var(--dur-2)] ease-[var(--ease-out)] hover:border-[var(--border-light)] hover:shadow-[var(--shadow-md)] hover:-translate-y-0.5"
         >
           <ResolvedImage src={p} alt="" className="w-full h-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.05]" />

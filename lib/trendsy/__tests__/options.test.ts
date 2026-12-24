@@ -10,7 +10,7 @@ import {
   validateDraft,
   type OptionDraft,
 } from '../draft';
-import { readinessBadge, missingLabel, isReadinessFilter } from '../missing';
+import { readinessBadge, missingLabel, isReadinessFilter, readinessFilterOptions } from '../missing';
 import { effectiveOptions, legacyColumns, newOption, optionLabel, optionTitle, parseOptions, productPrice, serialiseOptions } from '../options';
 import { trendsyLabels } from '../reference';
 
@@ -173,6 +173,15 @@ describe('validateDraft', () => {
     expect(errors?.options).toEqual({ [b.key]: { option: 'هذا الصنف مكرر' } });
     expect(validateDraft(newProductDraft({ name: 'منتج', options: [a, { ...b, name: 'آخر' }] }), {})).toBeNull();
   });
+
+  it('رمز مكتوب على صنفين: الخطأ على الثاني، ولو كُتب بأرقام عربية', () => {
+    const [a, b, c] = ['6281', ' ٦٢٨١ ', ''].map((sku, i) => ({ ...newOptionDraft(), name: `ص${i}`, sku }));
+    const errors = (...options: OptionDraft[]) => validateDraft(newProductDraft({ name: 'منتج', options }), {})?.options;
+    expect(errors(a, b, c)).toEqual({ [b.key]: { sku: 'هذا الرمز مستخدم في صنف آخر' } });
+    expect(errors(a, c, { ...c, key: 'd', name: 'آخر' })).toBeUndefined();
+    const wrong = { ...a, sku: 'رمز' };
+    expect(errors(wrong, { ...b, sku: 'رمز' })?.[b.key].sku).toBe('أحرف إنجليزية وأرقام فقط');
+  });
 });
 
 describe('تغيير التصنيف ثم الحفظ', () => {
@@ -265,5 +274,14 @@ describe('النواقص', () => {
     expect(missingLabel('جديد')).toBe('جديد');
     expect(isReadinessFilter('price')).toBe(true);
     expect(isReadinessFilter('')).toBe(false);
+  });
+
+  it('«غير جاهز للتصدير» من رابط شاشة التصدير، وبين الخيارات وهو المختار فقط', () => {
+    const labels = (current?: Parameters<typeof readinessFilterOptions>[0]) => readinessFilterOptions(current).map((o) => o.label);
+    expect(isReadinessFilter('unexportable')).toBe(true);
+    expect(labels().slice(0, 4)).toEqual(['الكل', 'جاهز لترندسي', 'ينقصه شيء', 'بلا اسم أو اسمه أطول من 200 حرف']);
+    expect(labels('price')).toEqual(labels());
+    expect(labels('unexportable')).toHaveLength(labels().length + 1);
+    expect(labels('unexportable')[3]).toBe('غير جاهز للتصدير');
   });
 });

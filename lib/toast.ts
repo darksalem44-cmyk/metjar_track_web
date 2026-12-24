@@ -33,7 +33,6 @@ export function toast(message: string, type: ToastType = 'info', duration = 3000
 
 export const toastSuccess = (m: string) => toast(m, 'success');
 export const toastError = (m: string, duration = 3200) => toast(m, 'error', duration);
-export const toastInfo = (m: string) => toast(m, 'info');
 
 export function subscribeToasts(listener: Listener): () => void {
   listeners.add(listener);

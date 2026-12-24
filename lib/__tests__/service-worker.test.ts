@@ -18,8 +18,16 @@ function loadServiceWorker(windows: object[] = []) {
   const handlers = new Map<string, (event: object) => void>();
   const showNotification = vi.fn().mockResolvedValue(undefined);
   const openWindow = vi.fn().mockResolvedValue(undefined);
+  const fetch = vi.fn();
+  /** الكاش كله: مفتاح ← جواب. */
+  const cached = new Map<unknown, unknown>();
   runInNewContext(source('public/sw.js'), {
     URL,
+    fetch,
+    caches: {
+      open: async () => ({ put: async (key: unknown, response: unknown) => cached.set(key, response) }),
+      match: async (key: unknown) => cached.get(key),
+    },
     self: {
       location: { origin: 'https://app.test' },
       addEventListener: (type: string, handler: (event: object) => void) => handlers.set(type, handler),
@@ -32,7 +40,16 @@ function loadServiceWorker(windows: object[] = []) {
     handlers.get(type)?.({ ...event, waitUntil: (promise: unknown) => { work = promise; } });
     await work;
   }
-  return { dispatch, showNotification, openWindow };
+  /** يفتح صفحة كما يفعل المتصفح ويعيد ما عرضه. */
+  async function navigate(path: string): Promise<unknown> {
+    let shown: unknown;
+    handlers.get('fetch')?.({
+      request: { method: 'GET', mode: 'navigate', url: `https://app.test${path}` },
+      respondWith: (response: unknown) => { shown = response; },
+    });
+    return shown;
+  }
+  return { dispatch, showNotification, openWindow, fetch, navigate };
 }
 
 describe('public/sw.js', () => {
@@ -55,6 +72,20 @@ describe('public/sw.js', () => {
     const { dispatch, openWindow } = loadServiceWorker();
     await dispatch('notificationclick', click);
     expect(openWindow).toHaveBeenCalledExactlyOnceWith('https://app.test/alerts');
+  });
+
+  describe('بلا إنترنت', () => {
+    const page = (name: string) => ({ ok: true, type: 'basic', name, clone: () => page(name) });
+
+    it.each(['/reset-password', '/terms', '/privacy'])('%s لا تحل محل التطبيق المخزّن', async (path) => {
+      const { fetch, navigate } = loadServiceWorker();
+      fetch.mockResolvedValueOnce(page('app'));
+      expect(await navigate('/stores')).toMatchObject({ name: 'app' });
+      fetch.mockResolvedValueOnce(page('separate'));
+      expect(await navigate(path)).toMatchObject({ name: 'separate' });
+      fetch.mockRejectedValueOnce(new TypeError('offline'));
+      expect(await navigate('/products')).toMatchObject({ name: 'app' });
+    });
   });
 
   it('صوت الإشعار غير مكتوم', async () => {

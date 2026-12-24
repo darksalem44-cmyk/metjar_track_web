@@ -13,8 +13,8 @@ describe('translateError', () => {
   });
 
   it.each([
-    ['شبكة', 'Failed to fetch', 'تعذّر الاتصال بالخادم'],
-    ['دخول خاطئ', 'Invalid login credentials', 'بيانات الدخول غير صحيحة'],
+    ['شبكة', 'Failed to fetch', 'تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى'],
+    ['دخول خاطئ', 'Invalid login credentials', 'البريد الإلكتروني أو كلمة المرور غير صحيحة'],
     ['مسجل مسبقاً', 'User already registered', 'هذا البريد الإلكتروني مسجّل مسبقاً'],
     ['مكرّر', 'duplicate key value violates unique constraint "stores_pkey"', 'العنصر موجود مسبقاً'],
   ])('%s', (_name, raw, expected) => {

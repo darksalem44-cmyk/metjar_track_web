@@ -12,12 +12,12 @@ export function normalizeDigits(text: string): string {
 
 /**
  * نص رقمي نظيف للعرض داخل الحقل أثناء الكتابة: أرقام لاتينية وفاصلة عشرية واحدة.
- * فواصل الآلاف تُزال فوراً، فيرى المستخدم الرقم الذي سيُحفظ تماماً.
+ * فواصل الآلاف تُزال فوراً، فيرى المستخدم الرقم الذي سيُحفظ تماماً. والفاصلة العشرية تبقى ولو كان
+ * الحقل للأعداد الصحيحة، ويرفضها التحقق: حذفها أثناء الكتابة يجعل «10.5» «105» بصمت.
  */
-export function numericInput(text: string, { decimals = true }: { decimals?: boolean } = {}): string {
+export function numericInput(text: string): string {
   const cleaned = normalizeDigits(text).replace(/٫/g, '.').replace(/[^\d.]/g, '');
   const [whole, ...rest] = cleaned.split('.');
-  if (!decimals) return whole;
   return rest.length > 0 ? `${whole}.${rest.join('')}` : whole;
 }
 
@@ -55,6 +55,13 @@ export function normalizePhone(text: string): string {
   const trimmed = normalizeDigits(text).trim();
   const compact = trimmed.replace(/[\s\-().]/g, '');
   return /^\+?\d+$/.test(compact) ? compact : trimmed;
+}
+
+// ─────────────── التواريخ ───────────────
+
+/** تاريخ محلي YYYY-MM-DD كما يكتبه حقل date (toISOString ينجرف إلى اليوم السابق شرق غرينتش). */
+export function localDate(date: Date): string {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 // ─────────────── العرض ───────────────

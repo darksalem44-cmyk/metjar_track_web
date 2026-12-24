@@ -75,21 +75,21 @@ describe('المتاجر والفروع', () => {
     const { fetchBranchById } = await import('../branches');
     const { fetchProductById } = await import('../products');
     results = [{ error: { message: 'Failed to fetch' } }, { error: { message: 'Failed to fetch' } }, { error: { message: 'Failed to fetch' } }];
-    await expect(fetchStoreById('1')).rejects.toBe('تعذّر الاتصال بالخادم');
-    await expect(fetchBranchById('1')).rejects.toBe('تعذّر الاتصال بالخادم');
-    await expect(fetchProductById('1')).rejects.toBe('تعذّر الاتصال بالخادم');
+    await expect(fetchStoreById('1')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+    await expect(fetchBranchById('1')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+    await expect(fetchProductById('1')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
     expect(await fetchStoreById('1')).toBeNull();
   });
 
   it('العدّ الفاشل يُرمى بدل صفر', async () => {
     const { countAllStores } = await import('../stores');
     results = [{ error: { message: 'Failed to fetch' } }];
-    await expect(countAllStores()).rejects.toBe('تعذّر الاتصال بالخادم');
+    await expect(countAllStores()).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
   });
 });
 
 describe('المنتجات', () => {
-  const input = { storeId: 's', name: 'منتج', currency: 'SYP' as const, imageUrls: [], isBestSeller: false };
+  const input = { storeId: 's', name: 'منتج', currency: 'SYP' as const, imageUrls: [], isBestSeller: false, options: [] };
 
   it('الحفظ يكتب الأصناف ويشتق الأعمدة القديمة بأسماء الخيارات العربية', async () => {
     const { createProduct } = await import('../products');
@@ -105,21 +105,130 @@ describe('المنتجات', () => {
         ],
       },
       'u',
+      'p',
     );
     const [row] = argsOf('insert')[0] as [Record<string, unknown>];
-    expect(row).toMatchObject({ price: 7, unit: 'g', unit_value: 5, variants: ['أحمر', 'ب'], price_options: [], attributes: [], created_by: 'u' });
+    expect(row).toMatchObject({ price: 7, unit: 'g', unit_value: 5, variants: ['أحمر', 'ب'], price_options: [], attributes: [], created_by: 'u', id: 'p' });
     expect(row.options).toHaveLength(2);
     expect(row).not.toHaveProperty('name_en');
   });
 
-  it('المدخلات القديمة تتحول إلى أصناف، وغياب المراجع لا يوقف الحفظ', async () => {
-    const { updateProduct } = await import('../products');
-    results = [{ error: {} }, { error: {} }, { error: {} }, { error: {} }, { data: { id: 'p' } }];
-    await updateProduct('p', { ...input, price: 5, unit: 'g', unitValue: 1, variants: [' أ ', '', 'أ'], priceOptions: [{ unit: 'g', unitValue: 2, price: 0 }] });
-    const [row] = argsOf('update')[0] as [Record<string, unknown>];
-    expect(row).toMatchObject({ price: 0, unit: 'g', unit_value: 1, variants: ['أ', '2 غ'] });
-    expect(row.options).toMatchObject([{ name: 'أ', price: 5 }, { name: null, price: null, unit_value: 2 }]);
-    expect(row).not.toHaveProperty('attributes');
+  const noReference = [{ error: {} }, { error: {} }, { error: {} }, { error: {} }];
+  const colour = (n: number, code: string) => ({
+    key: `5b1c2d3e-0000-4000-8000-00000000000${n}`, name: null, values: [{ code: 'colour', option_codes: [code] }], price: 100, compare_at: null,
+    stock_qty: null, track_quantity: true, sku: null, unit: null, unit_value: null,
+  });
+  /** منتج بصنفين بلا اسمين، وعناوينهما المشتقة كما كُتبت في حفظ سابق. */
+  const saved = {
+    id: 'p', store_id: 's', branch_id: 'b1', name: 'منتج', currency: 'SYP', price: 100, variants: ['اسم قديم', 'أزرق'], images_url: [], is_best_seller: false,
+    options: [colour(1, 'red'), colour(2, 'blue')],
+  };
+  /** يعدّل المنتج المحفوظ ويعيد الأعمدة المُرسلة، أو null إن لم يُرسل شيء. */
+  const update = async (over: object, answers: typeof results = reference, stored: object = saved) => {
+    const { mapProduct, updateProduct } = await import('../products');
+    const { effectiveOptions } = await import('../../trendsy/options');
+    const current = mapProduct(stored);
+    calls.length = 0;
+    results = [...answers, { data: stored }];
+    const result = await updateProduct('p', { ...current, options: effectiveOptions(current), ...over }, current);
+    const [sent] = argsOf('update') as [Record<string, unknown>][];
+    if (!sent) expect(result).toBe(current);
+    return sent?.[0] ?? null;
+  };
+
+  it('التعديل يرسل ما تغيّر وحده، وبلا تغيير لا يُرسل شيء', async () => {
+    expect(await update({}, [])).toBeNull();
+    expect(Object.keys((await update({ isBestSeller: true, branchId: undefined }, []))!)).toEqual(['branch_id', 'is_best_seller', 'updated_at']);
+    expect(await update({ nameEn: 'Shirt', trendsyCategoryId: null }, [])).toEqual({ name_en: 'Shirt', updated_at: expect.any(String) });
+  });
+
+  // عمود قديم يتغيّر وoptions كما هي كتابةُ نسخة قديمة: القاعدة تضيف صنفاً لكل اسم لا تعرفه
+  it.each([['مع المراجع', reference], ['بلا المراجع', noReference]])(
+    'أصناف لم تتغيّر لا تُرسل ولا أسماؤها المشتقة، ولو تغيّر اسم الخيار في ترندسي: %s',
+    async (_name, answers) => {
+      const { loadTrendsyReference } = await import('../trendsyReference');
+      results = [...answers];
+      await loadTrendsyReference().catch(() => {});
+      expect(Object.keys((await update({ description: 'قطن' }, []))!)).toEqual(['description', 'updated_at']);
+    },
+  );
+
+  // مُشغّل القاعدة (20261224150000_product_options_in_step.sql) يعدّ أي عمود بيع بلا options كتابةَ نسخة قديمة
+  it('أي عمود بيع يُرسل ومعه options دائماً', async () => {
+    const { parseOptions } = await import('../../trendsy/options');
+    const { loadTrendsyReference } = await import('../trendsyReference');
+    results = [...noReference];
+    await loadTrendsyReference().catch(() => {});
+    const selling = ['price', 'currency', 'unit', 'unit_value', 'variants', 'price_options'];
+    const [red, blue] = parseOptions(saved.options);
+    const edits = [
+      { currency: 'USD' },
+      { options: [{ ...red, price: 90 }, blue] },
+      { options: [{ ...red, unit: 'g', unitValue: 5 }, blue] },
+      { options: [{ ...red, name: 'اسم' }, blue] },
+      { options: [red] },
+      { currency: 'TRY', options: [blue, red] },
+      { name: 'اسم آخر', category: 'قمصان' },
+    ];
+    const legacy = { ...saved, options: [], variants: ['أحمر', 'أزرق'], price_options: [{ unit: 'g', unit_value: 5, price: 7 }] };
+    for (const [stored, changes] of [[saved, edits], [legacy, [{ currency: 'USD' }, { name: 'اسم آخر' }]]] as const) {
+      for (const change of changes) {
+        const sent = (await update(change, [], stored))!;
+        expect('options' in sent, JSON.stringify(change)).toBe(selling.some((column) => column in sent));
+        expect('options' in sent, JSON.stringify(change)).toBe('currency' in change || 'options' in change);
+      }
+    }
+    // العملة وحدها: الأصناف كما هي محفوظة
+    expect(await update({ currency: 'USD' }, [])).toMatchObject({ currency: 'USD', options: saved.options });
+  });
+
+  it('رقم كُتب «50.» يُحفظ هو واسم صنفه بلا النقطة', async () => {
+    const { parseOptions } = await import('../../trendsy/options');
+    const [red, blue] = parseOptions(saved.options);
+    const typed = { ...red, values: [{ code: 'volume', number: '50.' }] };
+    expect(await update({ options: [typed, blue] })).toMatchObject({
+      variants: ['50', 'blue'],
+      options: [{ values: [{ code: 'volume', number: '50' }] }, {}],
+    });
+  });
+
+  it('أصناف تغيّرت بلا مراجع: تُحفظ، والرموز لا تُكتب مكان الأسماء', async () => {
+    const { parseOptions } = await import('../../trendsy/options');
+    const options = parseOptions([colour(1, 'red'), { ...colour(2, 'blue'), price: 90 }]);
+    const sent = await update({ options }, noReference);
+    expect(sent).toMatchObject({ price: 90, price_options: [], options: [{ price: 100 }, { price: 90 }] });
+    expect(sent).not.toHaveProperty('variants');
+    // ما لا يحتاج المراجع يُكتب
+    expect(await update({ options: options.map((o, i) => ({ ...o, name: `ص${i}` })) }, [])).toMatchObject({ variants: ['ص0', 'ص1'] });
+    expect(await update({ options: [options[0]] }, [])).toMatchObject({ variants: [] });
+  });
+
+  it('مسافة زائدة في قيمة تُحفظ بلاها ليست تغييراً في الأصناف', async () => {
+    const { parseOptions, sameOptions } = await import('../../trendsy/options');
+    const [option] = parseOptions([colour(1, 'red')]);
+    const typed = (text: string) => [{ ...option, name: text, values: [{ code: 'x', text }] }];
+    expect(sameOptions(typed('أ'), typed(' أ '))).toBe(true);
+    expect(sameOptions(typed('أ'), typed('ب'))).toBe(false);
+  });
+
+  it('الحذف: السبب إن لم يُحذف شيء', async () => {
+    const { deleteProduct } = await import('../products');
+    results = [{ data: [{ id: 'p' }] }];
+    await deleteProduct('p');
+    results = [{ data: [] }, { data: saved }];
+    await expect(deleteProduct('p')).rejects.toBe('لا تملك صلاحية حذف هذا المنتج');
+    results = [{ data: [] }, { data: null }];
+    await expect(deleteProduct('p')).rejects.toBe('المنتج غير موجود');
+    results = [{ error: { message: 'Failed to fetch' } }];
+    await expect(deleteProduct('p')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+  });
+
+  it('القائمة تحمل اسم المتجر', async () => {
+    const { fetchAllProducts } = await import('../products');
+    results = [{ data: [{ id: 'p', stores: { id: 's', name: 'متجر النور' } }] }];
+    const { items } = await fetchAllProducts({ page: 0, pageSize: 20 });
+    expect(items[0].storeName).toBe('متجر النور');
+    expect(String(argsOf('select')[0][0])).toContain('stores!inner(id, name)');
   });
 
   it('تاجر بلا متاجر: لا منتجات بلا أي طلب', async () => {
@@ -134,11 +243,86 @@ describe('المنتجات', () => {
     const page = { page: 0, pageSize: 20 };
     await fetchAllProducts({ ...page, readiness: 'ready' });
     await fetchAllProducts({ ...page, readiness: 'incomplete' });
+    await fetchAllProducts({ ...page, readiness: 'unexportable' });
     await fetchAllProducts({ ...page, readiness: 'images' });
-    await fetchAllProducts({ ...page, unpricedOnly: true });
+    await fetchAllProducts({ ...page, readiness: 'price' });
     expect(argsOf('eq')).toEqual([['trendsy_missing', '{}']]);
     expect(argsOf('neq')).toEqual([['trendsy_missing', '{}']]);
+    expect(argsOf('not')).toEqual([['trendsy_missing', 'cd', '{currency}']]);
     expect(argsOf('contains')).toEqual([['trendsy_missing', ['images']], ['trendsy_missing', ['price']]]);
+  });
+});
+
+describe('إعادة الإنشاء بعد ردّ ضائع', () => {
+  const branch = { storeId: 's', name: 'المزة', openAt: '', coverImageUrls: [], customFields: {}, isActive: true };
+  const lost = { error: { message: 'Failed to fetch' } };
+  const exists = { error: { code: '23505', message: 'duplicate key value violates unique constraint "branches_pkey"' } };
+
+  it('المعرّف موجود: الصف المحفوظ هو النتيجة، ولا إدراج ثانٍ بمعرّف آخر', async () => {
+    const { createBranch } = await import('../branches');
+    results = [lost, exists, { data: { id: 'b1', name: 'المزة', actual_distance: 12 } }];
+    await expect(createBranch(branch, 'u', 'b1')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+    expect(await createBranch(branch, 'u', 'b1')).toMatchObject({ id: 'b1', name: 'المزة', actualDistance: 12 });
+    expect(argsOf('insert').map(([row]) => (row as { id: string }).id)).toEqual(['b1', 'b1']);
+    expect(argsOf('eq')).toEqual([['id', 'b1']]);
+    expect(argsOf('update')).toHaveLength(0);
+  });
+
+  it('ما تغيّر في النموذج بين المحاولتين يُحفظ تعديلاً على الصف الموجود', async () => {
+    const { createBranch } = await import('../branches');
+    results = [lost, exists, { data: { id: 'b1', name: 'المزة' } }, { data: { id: 'b1', name: 'المزة 2' } }];
+    await expect(createBranch(branch, 'u', 'b1')).rejects.toBeDefined();
+    expect(await createBranch({ ...branch, name: 'المزة 2' }, 'u', 'b1')).toMatchObject({ name: 'المزة 2' });
+    expect(argsOf('update')[0][0]).toMatchObject({ name: 'المزة 2' });
+  });
+
+  it('قيمة مكررة في عمود آخر تبقى خطأً', async () => {
+    const { createBranch } = await import('../branches');
+    results = [exists, { data: null }];
+    await expect(createBranch(branch, 'u', 'b1')).rejects.toBe('العنصر موجود مسبقاً');
+  });
+
+  it('المنتج كذلك', async () => {
+    const { createProduct } = await import('../products');
+    const input = { storeId: 's', name: 'منتج', currency: 'SYP' as const, imageUrls: [], isBestSeller: false, options: [] };
+    results = [...reference, lost, exists, { data: { id: 'p1', name: 'منتج' } }];
+    await expect(createProduct(input, 'u', 'p1')).rejects.toBe('تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى');
+    expect(await createProduct(input, 'u', 'p1')).toMatchObject({ id: 'p1', name: 'منتج' });
+    expect(argsOf('update')).toHaveLength(0);
+  });
+
+  it('مراجع وصلت بين المحاولتين لا تكتب أسماء الأصناف وحدها فوق منتج أُنشئ بلاها', async () => {
+    const { createProduct } = await import('../products');
+    const { newOption } = await import('../../trendsy/options');
+    const { loadTrendsyReference } = await import('../trendsyReference');
+    const input = {
+      storeId: 's', name: 'منتج', currency: 'SYP' as const, imageUrls: [], isBestSeller: false,
+      options: ['red', 'blue'].map((code) => ({ ...newOption(), price: 5, values: [{ code: 'colour', optionCodes: [code] }] })),
+    };
+    results = [{ error: {} }, { error: {} }, { error: {} }, { error: {} }, lost];
+    await expect(createProduct(input, 'u', 'p1')).rejects.toBeDefined();
+    const [first] = argsOf('insert')[0] as [Record<string, unknown>];
+    expect(first).not.toHaveProperty('variants');
+
+    results = [...reference];
+    await loadTrendsyReference();
+    results = [exists, { data: { ...first, variants: [] } }];
+    expect(await createProduct(input, 'u', 'p1')).toMatchObject({ id: 'p1' });
+    expect(argsOf('insert')[1][0]).toMatchObject({ variants: ['أحمر', 'blue'] });
+    expect(argsOf('update')).toHaveLength(0);
+  });
+
+  it('معرّف يُحفظ منتجه الآن أو حُفظ لا يصلح لمسودة أخرى، والفاشل يصلح للإعادة', async () => {
+    const { createProduct, isProductCreated } = await import('../products');
+    const input = { storeId: 's', name: 'منتج', currency: 'SYP' as const, imageUrls: [], isBestSeller: false, options: [] };
+    results = [...reference, lost, { data: { id: 'p1' } }];
+    const failed = createProduct(input, 'u', 'p1');
+    expect(isProductCreated('p1')).toBe(true);
+    await expect(failed).rejects.toBeDefined();
+    expect(isProductCreated('p1')).toBe(false);
+    await createProduct(input, 'u', 'p1');
+    expect(isProductCreated('p1')).toBe(true);
+    expect(isProductCreated('p2')).toBe(false);
   });
 });
 
@@ -171,6 +355,13 @@ describe('المراجع والجاهزية', () => {
       { storeId: 'a', storeName: 'أ', total: 10, unpriced: 3, priced: 7, ready: 2 },
       { storeId: 'b', storeName: 'ب', total: 0, unpriced: 0, priced: 0, ready: 0 },
     ]);
+  });
+
+  it('منتجات التصدير تحمل تصنيفاتها الإضافية', async () => {
+    const { fetchExportProducts } = await import('../trendsy');
+    results = [{ data: [{ id: 'p', name: 'قميص', extra_category_ids: ['d'] }] }];
+    expect((await fetchExportProducts('s'))[0].extraCategoryIds).toEqual(['d']);
+    expect(String(argsOf('select')[0][0])).toContain('extra_category_ids');
   });
 
   it('ربط التصنيف يعيد العدد ويترجم أسباب الرفض', async () => {

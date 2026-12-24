@@ -3,7 +3,18 @@ import type { Store, Profile, CustomFields, WeekDay } from '@/lib/types';
 import { translateError } from '@/lib/constants';
 import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
 import { normalizePhone } from '@/lib/format';
-import { COUNT_TTL_MS, fetchAllRows, resolvePage, type Row, type PageParams, type PageResult } from './base';
+import {
+  changedColumns,
+  COUNT_TTL_MS,
+  fetchAllRows,
+  insertOnce,
+  positionColumns,
+  resolvePage,
+  textColumn,
+  type PageParams,
+  type PageResult,
+  type Row,
+} from './base';
 import { cacheBump, cachedCount, cacheKey } from '@/lib/cache';
 import { canDelete, canEdit } from '@/lib/permissions';
 
@@ -149,26 +160,26 @@ export interface StoreInput {
 /** أعمدة المتجر للإدخال والتعديل معاً. */
 function toRow(input: StoreInput): Row {
   return {
-    name: input.name,
-    category: input.category || null,
+    name: input.name.trim(),
+    category: textColumn(input.category),
     phone: normalizePhone(input.phone ?? '') || null,
-    address: input.address || null,
-    latitude: input.latitude ?? null,
-    longitude: input.longitude ?? null,
-    open_at: input.openAt || null,
-    close_at: input.closeAt || null,
-    notes: input.notes || null,
-    commercial_register: input.commercialRegister || null,
+    address: textColumn(input.address),
+    ...positionColumns(input),
+    // القاعدة تعيد «08:00:00» والنموذج يكتب «08:00»
+    open_at: input.openAt.slice(0, 5) || null,
+    close_at: input.closeAt?.slice(0, 5) || null,
+    notes: textColumn(input.notes),
+    commercial_register: textColumn(input.commercialRegister),
     cover_image_urls: input.coverImageUrls,
     signage_image_url: input.signageImageUrl || null,
-    shamcash_wallet_id: input.shamcashWalletId || null,
+    shamcash_wallet_id: textColumn(input.shamcashWalletId),
     shamcash_qr_image_url: input.shamcashQrImageUrl || null,
-    paymera_wallet_id: input.paymeraWalletId || null,
+    paymera_wallet_id: textColumn(input.paymeraWalletId),
     paymera_qr_image_url: input.paymeraQrImageUrl || null,
     custom_fields: buildCustomFields(customFieldEntries(input.customFields), input.customFields),
-    ...(input.nameEn !== undefined && { name_en: input.nameEn || null }),
-    ...(input.description !== undefined && { description: input.description || null }),
-    ...(input.contactName !== undefined && { contact_name: input.contactName || null }),
+    ...(input.nameEn !== undefined && { name_en: textColumn(input.nameEn) }),
+    ...(input.description !== undefined && { description: textColumn(input.description) }),
+    ...(input.contactName !== undefined && { contact_name: textColumn(input.contactName) }),
     ...(input.logoImageUrl !== undefined && { logo_image_url: input.logoImageUrl || null }),
     ...(input.trendsyCategoryIds && { trendsy_category_ids: input.trendsyCategoryIds }),
     ...(input.trendsyMarketId !== undefined && { trendsy_market_id: input.trendsyMarketId || null }),
@@ -176,22 +187,31 @@ function toRow(input: StoreInput): Row {
   };
 }
 
-export async function createStore(input: StoreInput, createdBy: string): Promise<Store> {
+/** id يولّده النموذج مرة ويرسله مع كل محاولة، فلا تنشئ الإعادة بعد ردّ ضائع متجراً ثانياً. */
+export async function createStore(
+  input: StoreInput,
+  createdBy: string,
+  id: string = crypto.randomUUID(),
+): Promise<Store> {
   const row = {
     ...toRow(input),
+    id,
     is_branch: false,
     user_latitude: input.userLatitude ?? null,
     user_longitude: input.userLongitude ?? null,
     created_by: createdBy,
   };
-  const { data, error } = await supabase.from('stores').insert(row).select(STORE_COLUMNS).single();
-  if (error) throw translateError(error);
+  const { saved, outdated } = await insertOnce('stores', row, STORE_COLUMNS);
   cacheBump('stores');
-  return mapStore(data);
+  // ما كُتب بعد المحاولة التي وصلت تعديلٌ على ما حُفظ فيها
+  return outdated ? updateStore(id, input, mapStore(saved)) : mapStore(saved);
 }
 
-export async function updateStore(id: string, input: StoreInput): Promise<Store> {
-  const row = { ...toRow(input), updated_at: new Date().toISOString() };
+/** current: المتجر كما هو محفوظ الآن. تُرسل عندها الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
+export async function updateStore(id: string, input: StoreInput, current?: Store): Promise<Store> {
+  const columns = current ? changedColumns(toRow(input), toRow(current)) : toRow(input);
+  if (current && !columns) return current;
+  const row = { ...columns, updated_at: new Date().toISOString() };
   const { data, error } = await supabase.from('stores').update(row).eq('id', id).select(STORE_COLUMNS).single();
   if (error) throw translateError(error);
   cacheBump('stores');

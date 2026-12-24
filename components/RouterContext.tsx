@@ -1,7 +1,16 @@
 'use client';
 
 import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { isReadinessFilter, type ReadinessFilter } from '@/lib/trendsy/missing';
+import type { ProductDraft } from '@/lib/trendsy/draft';
 import type { ActivityActorRole } from '@/lib/types';
+
+/** حقول «تصدير إلى ترندسي» كما كُتبت. */
+export interface ExportInputs {
+  usdRate: string;
+  tryRate: string;
+  stock: string;
+}
 
 export type View =
   | { name: 'home' }
@@ -9,27 +18,45 @@ export type View =
   | { name: 'store-details'; storeId: string }
   | { name: 'store-form'; storeId?: string }
   | { name: 'store-qr'; storeId: string }
+  /** «ربط التصنيفات» لمتجر واحد. */
+  | { name: 'category-map'; storeId: string }
   | { name: 'branches'; storeId: string }
   | { name: 'branch-form'; storeId: string; branchId?: string }
   | { name: 'branch-details'; storeId: string; branchId: string }
   | {
       name: 'products';
       scope: { type: 'all' } | { type: 'store'; storeId: string } | { type: 'branch'; storeId: string; branchId: string };
-      /** عرض المنتجات غير المسعّرة فقط (السعر 0). */
-      unpriced?: boolean;
+      /** فلتر «الحالة»: جاهز لترندسي، أو ينقصه شيء، أو رمز ناقص واحد. */
+      status?: ReadinessFilter;
     }
-  | { name: 'product-form'; storeId: string; productId?: string }
+  | {
+      name: 'product-form';
+      storeId: string;
+      productId?: string;
+      /** فرع المنتج الجديد حين تُفتح الإضافة من شاشة فرع. */
+      branchId?: string;
+      /** ما كُتب في الإضافة السريعة. يبقى في سجل المتصفح ولا يظهر في العنوان. */
+      draft?: ProductDraft;
+    }
   | { name: 'product-details'; productId: string }
   | { name: 'employees' }
   | { name: 'merchants' }
   | { name: 'accounts' }
-  | { name: 'activities'; type: 'merchants' | 'employees' }
+  /** بلا type: كل الحسابات. */
+  | { name: 'activities'; type?: 'merchants' | 'employees' }
   | { name: 'user-report'; actorId: string; role: ActivityActorRole; actorName?: string; actorEmail?: string }
   | { name: 'alerts' }
   | { name: 'alerts-archive' }
   | { name: 'activity-trends' }
   | { name: 'backup' }
   | { name: 'store-product-stats' }
+  /** «تصدير إلى ترندسي»؛ storeId يختار المتجر مسبقاً. */
+  | {
+      name: 'trendsy-export';
+      storeId?: string;
+      /** تبقى في سجل المتصفح فيجدها من يعود إلى الشاشة، ولا تظهر في العنوان. */
+      inputs?: ExportInputs;
+    }
   | { name: 'profile' };
 
 export interface RouterContextValue {
@@ -49,10 +76,6 @@ export function useRouter(): RouterContextValue {
   return ctx;
 }
 
-export function useRouterOrNull(): RouterContextValue | null {
-  return useContext(RouterContext);
-}
-
 // ─────────────── تحويل بين View ومسار URL ───────────────
 
 export function viewToPath(view: View): string {
@@ -67,6 +90,8 @@ export function viewToPath(view: View): string {
       return `/stores/${view.storeId}`;
     case 'store-qr':
       return `/stores/${view.storeId}/qr`;
+    case 'category-map':
+      return `/stores/${view.storeId}/categories`;
     case 'branches':
       return `/stores/${view.storeId}/branches`;
     case 'branch-form':
@@ -76,15 +101,15 @@ export function viewToPath(view: View): string {
     case 'branch-details':
       return `/stores/${view.storeId}/branches/${view.branchId}`;
     case 'products': {
-      const suffix = view.unpriced ? '?price=0' : '';
+      const suffix = view.status ? `?status=${view.status}` : '';
       if (view.scope.type === 'store') return `/products/store/${view.scope.storeId}${suffix}`;
       if (view.scope.type === 'branch') return `/products/branch/${view.scope.storeId}/${view.scope.branchId}${suffix}`;
       return `/products${suffix}`;
     }
-    case 'product-form':
-      return view.productId
-        ? `/products/${view.productId}/edit?store=${view.storeId}`
-        : `/products/new?store=${view.storeId}`;
+    case 'product-form': {
+      const query = `store=${view.storeId}${view.branchId ? `&branch=${view.branchId}` : ''}`;
+      return view.productId ? `/products/${view.productId}/edit?${query}` : `/products/new?${query}`;
+    }
     case 'product-details':
       return `/products/${view.productId}`;
     case 'employees':
@@ -94,7 +119,7 @@ export function viewToPath(view: View): string {
     case 'accounts':
       return '/accounts';
     case 'activities':
-      return view.type === 'employees' ? '/activities?type=employees' : '/activities';
+      return view.type ? `/activities?type=${view.type}` : '/activities';
     case 'user-report': {
       const params = new URLSearchParams();
       params.set('role', view.role);
@@ -112,11 +137,20 @@ export function viewToPath(view: View): string {
       return '/backup';
     case 'store-product-stats':
       return '/store-product-stats';
+    case 'trendsy-export':
+      return view.storeId ? `/trendsy-export?store=${view.storeId}` : '/trendsy-export';
     case 'profile':
       return '/profile';
     default:
       return '/';
   }
+}
+
+/** فلتر «الحالة» من الرابط، ومنه روابط «غير المسعّرة» القديمة (?price=0). */
+function readStatus(q: URLSearchParams): { status?: ReadinessFilter } {
+  const status = q.get('status');
+  if (isReadinessFilter(status)) return { status };
+  return q.get('price') === '0' ? { status: 'price' } : {};
 }
 
 export function pathToView(pathname: string, search: string): View | null {
@@ -131,6 +165,7 @@ export function pathToView(pathname: string, search: string): View | null {
     if (s.length === 2) return at(1) === 'new' ? { name: 'store-form' } : { name: 'store-details', storeId: at(1)! };
     if (s.length === 3 && at(2) === 'edit') return { name: 'store-form', storeId: at(1)! };
     if (s.length === 3 && at(2) === 'qr') return { name: 'store-qr', storeId: at(1)! };
+    if (s.length === 3 && at(2) === 'categories') return { name: 'category-map', storeId: at(1)! };
     if (s.length === 3 && at(2) === 'branches') return { name: 'branches', storeId: at(1)! };
     if (s.length === 4 && at(3) === 'new') return { name: 'branch-form', storeId: at(1)! };
     if (s.length === 4) return { name: 'branch-details', storeId: at(1)!, branchId: at(3)! };
@@ -139,19 +174,18 @@ export function pathToView(pathname: string, search: string): View | null {
   }
 
   if (s[0] === 'products') {
-    const unpriced = q.get('price') === '0' ? { unpriced: true } : {};
-    if (s.length === 1) return { name: 'products', scope: { type: 'all' }, ...unpriced };
-    if (s.length === 2 && at(1) === 'new') {
-      const storeId = q.get('store') ?? '';
-      return storeId ? { name: 'product-form', storeId } : null;
-    }
+    const status = readStatus(q);
+    const storeId = q.get('store');
+    const branchId = q.get('branch');
+    const branch = branchId ? { branchId } : {};
+    if (s.length === 1) return { name: 'products', scope: { type: 'all' }, ...status };
+    if (s.length === 2 && at(1) === 'new') return storeId ? { name: 'product-form', storeId, ...branch } : null;
     if (s.length === 2) return { name: 'product-details', productId: at(1)! };
-    if (s.length === 3 && at(1) === 'store') return { name: 'products', scope: { type: 'store', storeId: at(2)! }, ...unpriced };
+    if (s.length === 3 && at(1) === 'store') return { name: 'products', scope: { type: 'store', storeId: at(2)! }, ...status };
     if (s.length === 3 && at(2) === 'edit') {
-      const storeId = q.get('store') ?? '';
-      return storeId ? { name: 'product-form', storeId, productId: at(1)! } : null;
+      return storeId ? { name: 'product-form', storeId, productId: at(1)!, ...branch } : null;
     }
-    if (s.length === 4 && at(1) === 'branch') return { name: 'products', scope: { type: 'branch', storeId: at(2)!, branchId: at(3)! }, ...unpriced };
+    if (s.length === 4 && at(1) === 'branch') return { name: 'products', scope: { type: 'branch', storeId: at(2)!, branchId: at(3)! }, ...status };
     return null;
   }
 
@@ -161,6 +195,10 @@ export function pathToView(pathname: string, search: string): View | null {
   if (s[0] === 'profile' && s.length === 1) return { name: 'profile' };
   if (s[0] === 'backup' && s.length === 1) return { name: 'backup' };
   if (s[0] === 'store-product-stats' && s.length === 1) return { name: 'store-product-stats' };
+  if (s[0] === 'trendsy-export' && s.length === 1) {
+    const storeId = q.get('store');
+    return storeId ? { name: 'trendsy-export', storeId } : { name: 'trendsy-export' };
+  }
   if (s[0] === 'alerts') {
     if (s.length === 1) return { name: 'alerts' };
     if (s.length === 2 && s[1] === 'archive') return { name: 'alerts-archive' };
@@ -170,7 +208,8 @@ export function pathToView(pathname: string, search: string): View | null {
   if (s[0] === 'activities') {
     if (s.length === 2 && s[1] === 'trends') return { name: 'activity-trends' };
     if (s.length === 1) {
-      return { name: 'activities', type: q.get('type') === 'employees' ? 'employees' : 'merchants' };
+      const type = q.get('type');
+      return type === 'merchants' || type === 'employees' ? { name: 'activities', type } : { name: 'activities' };
     }
     if (s.length === 2) {
       return {
@@ -198,6 +237,10 @@ export function parentView(view: View): View | null {
     case 'store-form':
     case 'branches':
       return { name: 'stores-list' };
+    case 'category-map':
+      return { name: 'store-details', storeId: view.storeId };
+    case 'trendsy-export':
+      return view.storeId ? { name: 'store-details', storeId: view.storeId } : { name: 'store-product-stats' };
     case 'branch-form':
     case 'branch-details':
       return { name: 'branches', storeId: view.storeId };
@@ -207,11 +250,13 @@ export function parentView(view: View): View | null {
         return { name: 'branch-details', storeId: view.scope.storeId, branchId: view.scope.branchId };
       return null;
     case 'product-form':
-      return view.storeId ? { name: 'store-details', storeId: view.storeId } : { name: 'products', scope: { type: 'all' } };
+      return view.branchId
+        ? { name: 'branch-details', storeId: view.storeId, branchId: view.branchId }
+        : { name: 'store-details', storeId: view.storeId };
     case 'product-details':
       return { name: 'products', scope: { type: 'all' } };
     case 'user-report':
-      return { name: 'activities', type: view.role === 'employee' ? 'employees' : 'merchants' };
+      return { name: 'activities', type: view.role === 'merchant' ? 'merchants' : 'employees' };
     case 'alerts':
     case 'alerts-archive':
       return { name: 'home' };
@@ -222,11 +267,18 @@ export function parentView(view: View): View | null {
   }
 }
 
+/** عند تحديث الصفحة: المسودة ليست في العنوان، فتُستعاد من سجل المتصفح إن كانت للشاشة نفسها. */
+export function withSavedDraft(view: View, saved: View | undefined): View {
+  if (view.name !== 'product-form' || saved?.name !== 'product-form' || !saved.draft) return view;
+  return viewToPath(saved) === viewToPath(view) ? { ...view, draft: saved.draft } : view;
+}
+
 export function RouterProvider({ initial, children }: { initial: View; children: React.ReactNode }) {
   const [stack, setStack] = useState<View[]>(() => {
     if (typeof window === 'undefined') return [initial];
     const v = pathToView(window.location.pathname, window.location.search);
-    return [v ?? initial];
+    const saved = (window.history.state as Record<string, View[] | undefined> | null)?.[HISTORY_KEY];
+    return [v ? withSavedDraft(v, saved?.at(-1)) : initial];
   });
   const stackRef = useRef(stack);
 

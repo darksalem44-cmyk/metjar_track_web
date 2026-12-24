@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatPrice } from '@/lib/format';
+import { formatPrice, localDate, numericInput } from '@/lib/format';
 
 describe('formatPrice', () => {
   it.each([
@@ -21,5 +21,24 @@ describe('formatPrice', () => {
 
   it('يقبل رمز العملة الجاهز للعرض', () => {
     expect(formatPrice(1500, 'ل.س')).toBe('1,500 ل.س');
+  });
+});
+
+it('localDate بالتاريخ المحلي لا بتوقيت غرينتش', () => {
+  expect(localDate(new Date(2026, 0, 5, 0, 30))).toBe('2026-01-05');
+});
+
+describe('numericInput', () => {
+  /** كما تصل من الحقل: كل حرف يُضاف إلى النص المنظّف قبله. */
+  const type = (text: string) => [...text].reduce((shown, char) => numericInput(shown + char), '');
+
+  it.each([
+    ['فواصل الآلاف تُزال', '85,000', '85000'],
+    ['أرقام عربية وفاصلة عشرية', '٨٥٬٠٠٠٫٥', '85000.5'],
+    ['الكسر لا يندمج مع العدد الصحيح', '10.5', '10.5'],
+    ['فاصلة عشرية واحدة', '1.2.3', '1.23'],
+    ['ما ليس رقماً يُهمَل', '5 كغ', '5'],
+  ])('%s', (_name, typed, expected) => {
+    expect(type(typed)).toBe(expected);
   });
 });

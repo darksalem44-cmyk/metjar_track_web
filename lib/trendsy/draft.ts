@@ -272,12 +272,17 @@ export function validateDraft(draft: ProductDraft, categories: DraftCategories):
   else if (name.length > NAME_MAX) errors.name = `حتى ${NAME_MAX} حرف`;
 
   const seen = new Set<string>();
+  const skus = new Set<string>();
   for (const typed of draft.options) {
     const option = { ...typed, values: savedValues(typed.values, 'variant', categories) };
     const found = optionErrors(option);
     const identity = optionIdentity(option);
     if (seen.has(identity)) found.option = 'هذا الصنف مكرر';
     seen.add(identity);
+    const sku = cleanSku(option.sku);
+    // ترندسي يرفض المنتج إن تكرر رمز بين أصنافه
+    if (sku && skus.has(sku)) found.sku ??= 'هذا الرمز مستخدم في صنف آخر';
+    skus.add(sku);
     if (Object.keys(found).length > 0) errors.options[option.key] = found;
   }
 

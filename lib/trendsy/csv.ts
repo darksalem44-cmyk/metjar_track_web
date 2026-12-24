@@ -1,15 +1,21 @@
-import { normalizeNumberText } from '@/lib/format';
+import { localDate, normalizeNumberText } from '@/lib/format';
 import type { AttributeValue, CurrencyCode, ProductOption, TrendsyCategory } from '@/lib/types';
 import { optionLabel } from './options';
 import type { TrendsyIndex, TrendsyLabels } from './reference';
 import { findValue } from './values';
 
-/** أقصى عدد صفوف يقبله استيراد ترندسي في الملف الواحد. */
+/** حدود ملف الاستيراد الواحد في ترندسي: 2000 صف و5 ميغابايت (بهامش أمان). */
 export const CSV_MAX_ROWS = 2000;
+export const CSV_MAX_BYTES = 5_000_000;
 export const DEFAULT_STOCK = 10;
+/** أعلى سعر صرف معقول بالليرة الجديدة لكل عملة؛ ما فوقه كُتب غالباً بالليرة القديمة (13,250 و312.5). */
+const MAX_LIKELY_RATE = { USD: 1000, TRY: 100 };
+/** أقل سعر يقبله ترندسي لعملة محوَّلة: 10 ليرات. */
+const MIN_CONVERTED_MINOR = BigInt(1000);
 /** كمية الصنف «المتوفر دائماً»: ملف الاستيراد لا يعرف إلا الأعداد. */
 const ALWAYS_AVAILABLE_STOCK = 9999;
 const SKU_MAX = 50;
+const VARIANT_NAME_MAX = 200;
 
 const BASE_COLUMNS = [
   'name_ar', 'name_en', 'description_ar', 'description_en', 'variant_name_ar', 'variant_name_en',
@@ -24,6 +30,7 @@ export interface ExportProduct {
   descriptionEn?: string;
   currency: CurrencyCode;
   trendsyCategoryId?: string;
+  extraCategoryIds?: string[];
   attributes: AttributeValue[];
   /** الأصناف الفعلية (effectiveOptions). */
   options: ProductOption[];
@@ -66,9 +73,17 @@ function currencyRate(currency: CurrencyCode, params: ExportParams): Decimal | n
   return rate && rate.digits > BigInt(0) ? rate : null;
 }
 
+/** هل كُتب أحد سعري الصرف بالليرة القديمة على ما يبدو (13,250 بدل 132.5). */
+export function hasUnlikelyRate(params: ExportParams): boolean {
+  return (['USD', 'TRY'] as const).some((currency) => {
+    const rate = currencyRate(currency, params);
+    return !!rate && rate.digits > BigInt(MAX_LIKELY_RATE[currency]) * pow10(rate.scale);
+  });
+}
+
 /**
- * السعر بالقروش كعدد صحيح. الليرة ×100، والعملة الأجنبية تُحوَّل أولاً وتُقرَّب إلى أقرب 10 ليرات.
- * null إن كان السعر غير موجود أو سعر الصرف ناقصاً.
+ * السعر بالقروش كعدد صحيح. الليرة ×100، والعملة الأجنبية تُحوَّل أولاً وتُقرَّب إلى أقرب 10 ليرات
+ * (ولا تنزل عنها). null إن كان السعر غير موجود أو سعر الصرف ناقصاً.
  */
 export function priceMinor(price: number | null, currency: CurrencyCode, params: ExportParams): bigint | null {
   const amount = price === null ? null : toDecimal(price);
@@ -76,12 +91,35 @@ export function priceMinor(price: number | null, currency: CurrencyCode, params:
   if (currency === 'SYP') return divideRounded(amount.digits * BigInt(100), pow10(amount.scale));
   const rate = currencyRate(currency, params);
   if (!rate) return null;
-  const tens = divideRounded(amount.digits * rate.digits, pow10(amount.scale + rate.scale + 1));
-  return tens * BigInt(1000);
+  const minor = divideRounded(amount.digits * rate.digits, pow10(amount.scale + rate.scale + 1)) * BigInt(1000);
+  return minor < MIN_CONVERTED_MINOR ? MIN_CONVERTED_MINOR : minor;
+}
+
+// ─────────────── الرموز ───────────────
+
+const hexId = (id: string, length: number) => id.replace(/-/g, '').toUpperCase().slice(0, length);
+
+/**
+ * رمز كل منتج في ملفات الاستيراد. ترندسي يعرف المنتج برمزه داخل المتجر كله، ويعدّل المنتج الذي يحمل
+ * الرمز بدل أن يضيف غيره؛ لذلك يُحسب على كل منتجات المتجر لا على ملف واحد، ولا يتغيّر بين تصدير وآخر:
+ * الرمز الذي يتكرر بين منتجين يأخذ أول 6 خانات من معرّف كل منهما.
+ */
+export function trendsySkus(storeProducts: Pick<ExportProduct, 'id' | 'options'>[]): Map<string, string> {
+  const owners = new Map<string, Set<string>>();
+  for (const { id, options } of storeProducts) {
+    for (const { sku } of options) if (sku) owners.set(sku, (owners.get(sku) ?? new Set()).add(id));
+  }
+  return new Map(
+    storeProducts.map(({ id, options: [{ sku }] }) => {
+      if (!sku) return [id, `MT-${hexId(id, 12)}`];
+      return [id, owners.get(sku)!.size > 1 ? `${sku.slice(0, SKU_MAX - 7)}-${hexId(id, 6)}` : sku];
+    }),
+  );
 }
 
 // ─────────────── الملف ───────────────
 
+/** بلا تعطيل صيغ Excel (csvRow): الملف يقرؤه ترندسي، وأي علامة زائدة تدخل في الاسم. */
 function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 }
@@ -93,64 +131,51 @@ function valueCell(value: AttributeValue | undefined): string {
   return value.number ?? value.text ?? '';
 }
 
-/** رمز الصنف، أو رمز مشتق من معرّف المنتج، مع لاحقة -2 وما بعدها إن تكرر. */
-function uniqueSku(product: ExportProduct, option: ProductOption, used: Set<string>): string {
-  const base = option.sku ?? `MT-${product.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
-  let sku = base;
-  for (let n = 2; used.has(sku); n++) sku = `${base.slice(0, SKU_MAX - String(n).length - 1)}-${n}`;
-  used.add(sku);
-  return sku;
+/**
+ * عنوان الصنف أو اسم المنتج، ومعه السعة إن لم يذكرها: ليس في الملف عمود لوحدة البيع، والاسم مكانها الوحيد.
+ */
+function variantName(product: ExportProduct, option: ProductOption, labels: TrendsyLabels): string {
+  const label = optionLabel(option, labels);
+  if (!label) return product.name;
+  const capacity = optionLabel({ ...option, name: null, values: [] }, labels);
+  const full = `${label} · ${capacity}`;
+  return !capacity || label.includes(capacity) || full.length > VARIANT_NAME_MAX ? label : full;
 }
 
 interface CsvInput {
-  category: Pick<TrendsyCategory, 'fields'>;
+  category: Pick<TrendsyCategory, 'fields' | 'slug'>;
   /** منتجات بصنف واحد لكل منها؛ الملف يحمل الصنف الأول فقط. */
   products: ExportProduct[];
+  /** من trendsySkus لكل منتجات المتجر. */
+  skus: Map<string, string>;
   params: ExportParams;
   labels: TrendsyLabels;
 }
 
-function buildRows({ category, products, params, labels }: CsvInput): string[] {
-  const skus = new Set<string>();
-  return products.map((product) => {
-    const [option] = product.options;
-    const price = priceMinor(option.price, product.currency, params);
-    const compareAt = priceMinor(option.compareAt, product.currency, params);
-    return [
-      product.name,
-      product.nameEn ?? '',
-      product.description ?? '',
-      product.descriptionEn ?? '',
-      optionLabel(option, labels) || product.name,
-      '',
-      uniqueSku(product, option, skus),
-      price === null ? '' : String(price),
-      price !== null && compareAt !== null && compareAt > price ? String(compareAt) : '',
-      String(option.trackQuantity ? option.stockQty ?? params.defaultStock : ALWAYS_AVAILABLE_STOCK),
-      ...category.fields.map((f) => valueCell(findValue(f.level === 'variant' ? option.values : product.attributes, f.code))),
-    ]
-      .map(csvCell)
-      .join(',');
-  });
-}
+const csvLine = (cells: string[]) => `${cells.map(csvCell).join(',')}\r\n`;
 
-function csvFile(category: CsvInput['category'], rows: string[]): string {
-  const header = [...BASE_COLUMNS, ...category.fields.map((f) => `attr_${f.code}`)].map(csvCell).join(',');
-  return `\ufeff${[header, ...rows].join('\r\n')}\r\n`;
-}
-
-/** ملف استيراد ترندسي لتصنيف واحد: UTF-8 مع BOM وأسطر CRLF. */
-export function buildTrendsyCsv(input: CsvInput): string {
-  return csvFile(input.category, buildRows(input));
+function productLine(product: ExportProduct, { category, skus, params, labels }: CsvInput): string {
+  const [option] = product.options;
+  const price = priceMinor(option.price, product.currency, params);
+  const compareAt = priceMinor(option.compareAt, product.currency, params);
+  return csvLine([
+    product.name,
+    product.nameEn ?? '',
+    product.description ?? '',
+    product.descriptionEn ?? '',
+    variantName(product, option, labels),
+    '',
+    skus.get(product.id)!,
+    price === null ? '' : String(price),
+    price !== null && compareAt !== null && compareAt > price ? String(compareAt) : '',
+    String(option.trackQuantity ? option.stockQty ?? params.defaultStock : ALWAYS_AVAILABLE_STOCK),
+    ...category.fields.map((f) => valueCell(findValue(f.level === 'variant' ? option.values : product.attributes, f.code))),
+  ]);
 }
 
 /** اسم المتجر داخل اسم الملف: بلا محارف تمنعها أنظمة الملفات، والفراغات شرطات. */
 export function sanitizeFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().replace(/\s+/g, '-') || 'store';
-}
-
-function localDate(date: Date): string {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 export interface CsvFile {
@@ -159,20 +184,34 @@ export interface CsvFile {
   rows: number;
 }
 
-/** ملفات التصنيف: ملف واحد، أو عدة ملفات بلاحقة -1 و-2 عند تجاوز 2000 صف. */
-export function buildTrendsyFiles(
-  input: CsvInput & { category: Pick<TrendsyCategory, 'fields' | 'slug'>; storeName: string; date?: Date },
-): CsvFile[] {
-  // الرموز فريدة على مستوى كل ملفات التصنيف، فلا يتكرر رمز بين الملف والذي يليه
-  const rows = buildRows(input);
-  const name = `trendsy_${input.category.slug}_${sanitizeFileName(input.storeName)}_${localDate(input.date ?? new Date())}`;
-  const files: CsvFile[] = [];
-  for (let start = 0; start < rows.length; start += CSV_MAX_ROWS) {
-    const part = rows.slice(start, start + CSV_MAX_ROWS);
-    const suffix = rows.length > CSV_MAX_ROWS ? `-${start / CSV_MAX_ROWS + 1}` : '';
-    files.push({ name: `${name}${suffix}.csv`, content: csvFile(input.category, part), rows: part.length });
+const encoder = new TextEncoder();
+const byteLength = (text: string) => encoder.encode(text).length;
+
+/**
+ * ملفات التصنيف: UTF-8 مع BOM وأسطر CRLF. ملف واحد، أو عدة ملفات بلاحقة -1 و-2 عند تجاوز حدود ترندسي.
+ */
+export function buildTrendsyFiles(input: CsvInput & { storeName: string; date?: Date }): CsvFile[] {
+  const { category, products, storeName, date = new Date() } = input;
+  const header = `\ufeff${csvLine([...BASE_COLUMNS, ...category.fields.map((f) => `attr_${f.code}`)])}`;
+  const parts: string[][] = [];
+  let bytes = 0;
+  for (const product of products) {
+    const line = productLine(product, input);
+    const lineBytes = byteLength(line);
+    if (parts.length === 0 || parts[parts.length - 1].length === CSV_MAX_ROWS || bytes + lineBytes > CSV_MAX_BYTES) {
+      parts.push([]);
+      bytes = byteLength(header);
+    }
+    parts[parts.length - 1].push(line);
+    bytes += lineBytes;
   }
-  return files;
+
+  const name = `trendsy_${category.slug}_${sanitizeFileName(storeName)}_${localDate(date)}`;
+  return parts.map((lines, i) => ({
+    name: `${name}${parts.length > 1 ? `-${i + 1}` : ''}.csv`,
+    content: header + lines.join(''),
+    rows: lines.length,
+  }));
 }
 
 // ─────────────── ما يمكن تصديره ───────────────
@@ -193,18 +232,35 @@ export interface ExportPlan {
   multiOption: number;
   /** جاهزة لكن سعر صرف عملتها لم يُدخل. */
   missingRate: number;
+  /** رمز كل منتج في المتجر، من trendsySkus. */
+  skus: Map<string, string>;
+  /** قابلة للتصدير ورمزها مكتوب على منتج آخر في المتجر، فأُضيفت إليه لاحقة. */
+  repeatedSkus: number;
+  /** ما لا يحمله الملف ويُضبط في ترندسي بعد الاستيراد: وحدة البيع، والتصنيفات الإضافية، و«متوفر دائماً». */
+  withUnit: number;
+  withExtraCategories: number;
+  alwaysAvailable: number;
 }
 
 export function planExport(products: ExportProduct[], params: ExportParams, index: TrendsyIndex): ExportPlan {
   const byCategory = new Map<TrendsyCategory, ExportProduct[]>();
-  const plan: ExportPlan = { groups: [], exportable: 0, notReady: 0, multiOption: 0, missingRate: 0 };
+  const skus = trendsySkus(products);
+  const plan: ExportPlan = {
+    groups: [], exportable: 0, notReady: 0, multiOption: 0, missingRate: 0,
+    skus, repeatedSkus: 0, withUnit: 0, withExtraCategories: 0, alwaysAvailable: 0,
+  };
   for (const product of products) {
     const category = index.category(product.trendsyCategoryId);
     if (!category || product.missing.some((code) => code !== 'currency')) plan.notReady += 1;
     else if (product.options.length !== 1) plan.multiOption += 1;
     else if (product.currency !== 'SYP' && !currencyRate(product.currency, params)) plan.missingRate += 1;
     else {
+      const [option] = product.options;
       plan.exportable += 1;
+      if (option.sku && option.sku !== skus.get(product.id)) plan.repeatedSkus += 1;
+      if (option.unit) plan.withUnit += 1;
+      if (product.extraCategoryIds?.length) plan.withExtraCategories += 1;
+      if (!option.trackQuantity) plan.alwaysAvailable += 1;
       byCategory.set(category, [...(byCategory.get(category) ?? []), product]);
     }
   }

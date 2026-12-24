@@ -217,8 +217,8 @@
      "stock_qty": null,
      "track_quantity": true,
      "sku": null,
-     "unit": null,
-     "unit_value": null
+     "unit": "g",
+     "unit_value": 500
     }
    ]
   }
@@ -228,5 +228,5 @@
   "try_rate": "312.5",
   "default_stock": 10
  },
- "expected_csv": "﻿name_ar,name_en,description_ar,description_en,variant_name_ar,variant_name_en,sku,price_minor,compare_at_minor,stock_qty,attr_colour,attr_material,attr_brand,attr_power_watt,attr_model_number,attr_handmade\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,MT-0A1B2C3D4E5F,8500000,,10,,,,,,\r\n\"قميص \"\"سليم\"\", أزرق\",Slim shirt,\"سطر أول\nسطر ثان\",,أحمر,,SH-1,1250000,1500000,4,red,cotton|linen,zara,12.5,\"X,1\",true\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,SH-1-2,4969000,4982000,9999,,,,,,\r\nقميص قطن,,قميص، بأكمام طويلة,,طقم,,MT-2222BBBB4E5F,3750000,4688000,10,,,,,,\r\n"
+ "expected_csv": "﻿name_ar,name_en,description_ar,description_en,variant_name_ar,variant_name_en,sku,price_minor,compare_at_minor,stock_qty,attr_colour,attr_material,attr_brand,attr_power_watt,attr_model_number,attr_handmade\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,MT-0A1B2C3D4E5F,8500000,,10,,,,,,\r\n\"قميص \"\"سليم\"\", أزرق\",Slim shirt,\"سطر أول\nسطر ثان\",,أحمر,,SH-1-0A1B2C,1250000,1500000,4,red,cotton|linen,zara,12.5,\"X,1\",true\r\nقميص قطن,,قميص، بأكمام طويلة,,قميص قطن,,SH-1-1111AA,4969000,4982000,9999,,,,,,\r\nقميص قطن,,قميص، بأكمام طويلة,,طقم · 500 غ,,MT-2222BBBB4E5F,3750000,4688000,10,,,,,,\r\n"
 }

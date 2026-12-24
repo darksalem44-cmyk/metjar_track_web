@@ -1,271 +1,205 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from '@/components/RouterContext';
+import { useState } from 'react';
+import { ChevronDown, FolderTree, Image as ImageIcon, Languages, Layers, ListChecks, Lock, Package, Plus, Store } from 'lucide-react';
+import { EditLoader } from '@/components/forms/EditLoader';
+import { FormSection } from '@/components/forms/SharedFormParts';
+import { useErrorFocus } from '@/components/forms/useErrorFocus';
+import { useIsMounted } from '@/components/forms/useIsMounted';
 import { useProfile } from '@/components/ProfileContext';
-import { createProduct, updateProduct, fetchProductById } from '@/lib/data/products';
-import { fetchBranchesByStore } from '@/lib/data/branches';
-import { deleteImageObjects, isStoredPath } from '@/lib/supabase';
-import { currencyLabels, currencyOptions } from '@/lib/constants';
-import type { CurrencyCode, Product } from '@/lib/types';
-import { toastError, toastSuccess } from '@/lib/toast';
-import { PageHeader, Button, Toggle, CenteredSpinner } from '@/components/ui/controls';
-import { TextField, TextArea, CategoryAutocomplete } from '@/components/ui/fields';
-import { ImagePicker } from '@/components/ui/images';
-import { Package, Split } from 'lucide-react';
-import VariantsField from './VariantsField';
-import UnitField, { checkUnit } from './UnitField';
-import PriceOptionsField, { parseDraftNumber, isBlankOption, priceOptionsError, type PriceOptionDraft } from './PriceOptionsField';
+import { useRouter } from '@/components/RouterContext';
+import { AttributeFields } from '@/components/trendsy/AttributeFields';
+import { ExtraCategoriesField } from '@/components/trendsy/CategoryPicker';
+import { Button, EmptyState, PageHeader } from '@/components/ui/controls';
+import { TextArea, TextField } from '@/components/ui/fields';
+import { fetchProductById } from '@/lib/data/products';
+import { canEdit } from '@/lib/permissions';
+import { DESCRIPTION_MAX, NAME_MAX, type ProductDraft } from '@/lib/trendsy/draft';
+import { MAX_OPTIONS } from '@/lib/trendsy/options';
+import type { Product } from '@/lib/types';
+import { useTrendsyReference } from '@/lib/useTrendsyReference';
+import { cn } from '@/lib/utils';
+import OptionCard from './OptionCard';
+import {
+  BestSellerField,
+  CurrencyField,
+  DescriptionField,
+  ImagesField,
+  MerchantCategoryField,
+  NameField,
+  PlaceField,
+  TrendsyCategoryField,
+  UploadNote,
+} from './ProductFields';
+import { STORE_GONE, useProductDraft, type ProductFormState } from './useProductDraft';
 
-export default function ProductForm({ storeId, productId }: { storeId: string; productId?: string }) {
+interface NewProductProps {
+  storeId: string;
+  /** الفرع الذي بدأت الإضافة من شاشته. */
+  branchId?: string;
+  /** ما كُتب في الإضافة السريعة. */
+  draft?: ProductDraft;
+}
+
+export default function ProductForm({ productId, ...props }: NewProductProps & { productId?: string }) {
+  return productId ? <EditProduct productId={productId} /> : <ProductEditor {...props} />;
+}
+
+function EditProduct({ productId }: { productId: string }) {
   const router = useRouter();
   const profile = useProfile();
-  const isEdit = !!productId;
+  if (!canEdit(profile)) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <PageHeader title="تعديل المنتج" onBack={() => router.pop()} />
+        <EmptyState icon={<Lock />} title="ليس لديك صلاحية لتعديل المنتجات" />
+      </div>
+    );
+  }
+  return (
+    <EditLoader id={productId} load={fetchProductById} title="تعديل المنتج" missingText="تعذّر العثور على المنتج">
+      {(product) => <ProductEditor storeId={product.storeId} product={product} />}
+    </EditLoader>
+  );
+}
 
-  const [loading, setLoading] = useState(isEdit);
-  const [saving, setSaving] = useState(false);
-
-  const [name, setName] = useState('');
-  const [price, setPrice] = useState('');
-  const [currency, setCurrency] = useState<CurrencyCode>('SYP');
-  const [unitValue, setUnitValue] = useState('');
-  const [unit, setUnit] = useState('');
-  const [variants, setVariants] = useState<string[]>(['']);
-  const [priceOptions, setPriceOptions] = useState<PriceOptionDraft[]>([]);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
-  const [unitError, setUnitError] = useState<string | null>(null);
-  const [category, setCategory] = useState('');
-  const [isBestSeller, setIsBestSeller] = useState(false);
-  const [branchId, setBranchId] = useState('');
-  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
-  const [imageUrls, setImageUrls] = useState<string[]>([]);
-  const [description, setDescription] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [original, setOriginal] = useState<Product | null>(null);
-
-  const folder = `products/${profile.id}/`;
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const br = await fetchBranchesByStore(storeId);
-        setBranches(br.map((b) => ({ id: b.id, name: b.name })));
-        if (!isEdit) {
-          setLoading(false);
-          return;
-        }
-        const p = await fetchProductById(productId);
-        if (!p) {
-          toastError('تعذر العثور على المنتج');
-          router.pop();
-          return;
-        }
-        setOriginal(p);
-        setName(p.name);
-        setPrice(String(p.price));
-        setCurrency(p.currency);
-        setUnitValue(p.unitValue !== undefined ? String(p.unitValue) : '');
-        setUnit(p.unit ?? '');
-        setVariants(p.variants.length > 0 ? p.variants : ['']);
-        setPriceOptions(p.priceOptions.map((o) => ({ unitValue: String(o.unitValue), unit: o.unit, price: String(o.price) })));
-        setCategory(p.category ?? '');
-        setIsBestSeller(p.isBestSeller);
-        setBranchId(p.branchId ?? '');
-        setImageUrls(p.imageUrls ?? []);
-        setDescription(p.description ?? '');
-      } catch (e) {
-        toastError(typeof e === 'string' ? e : 'تعذر تحميل البيانات');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [storeId, productId, isEdit, router]);
-
-  if (loading) return <CenteredSpinner label="جاري تحميل المنتج..." />;
+function ProductEditor({ storeId, branchId, draft, product }: NewProductProps & { product?: Product }) {
+  const router = useRouter();
+  const form = useProductDraft({ storeId, branchId, initial: draft, product });
+  const fieldsRef = useErrorFocus<HTMLFieldSetElement>(form.rejectedSaves);
+  const isOpen = useIsMounted();
 
   const submit = async () => {
-    setError(null);
-    setOptionsError(null);
-    setUnitError(null);
-    if (!name.trim()) {
-      setError('اسم المنتج مطلوب');
-      return;
-    }
-    const priceNum = Number(price.replace(/,/g, ''));
-    if (price.trim() === '' || Number.isNaN(priceNum)) {
-      setError('السعر غير صحيح');
-      return;
-    }
-    const unitCheck = checkUnit(unitValue, unit);
-    if (unitCheck.error) {
-      setUnitError(unitCheck.error);
-      return;
-    }
-    const hasUnitValue = unitCheck.parsed !== undefined;
-    const optError = priceOptionsError(priceOptions, hasUnitValue);
-    if (optError) {
-      setOptionsError(optError);
-      return;
-    }
-    setSaving(true);
-    try {
-      const input = {
-        storeId,
-        branchId: branchId || undefined,
-        name: name.trim(),
-        price: priceNum,
-        currency,
-        unitValue: unitCheck.parsed,
-        unit: hasUnitValue ? unit : undefined,
-        variants,
-        priceOptions: priceOptions
-          .filter((o) => !isBlankOption(o))
-          .map((o) => ({ unitValue: parseDraftNumber(o.unitValue), unit: o.unit, price: parseDraftNumber(o.price) })),
-        imageUrls,
-        description: description.trim() || undefined,
-        category: category.trim() || undefined,
-        isBestSeller,
-      };
-      if (isEdit && productId) {
-        const removed = original?.imageUrls.filter((x) => !imageUrls.includes(x)) ?? [];
-        await updateProduct(productId, input);
-        try {
-          await deleteImageObjects(removed.filter(isStoredPath));
-        } catch {
-          // تجاهل
-        }
-        toastSuccess('تم تحديث المنتج بنجاح');
-        router.pop();
-      } else {
-        const created = await createProduct(input, profile.id);
-        toastSuccess('تمت إضافة المنتج بنجاح');
-        router.replace({ name: 'product-details', productId: created.id });
-      }
-    } catch (e) {
-      toastError(typeof e === 'string' ? e : 'تعذر حفظ المنتج');
-    } finally {
-      setSaving(false);
-    }
+    const savedId = await form.save();
+    // من غادر النموذج بزر المتصفح أثناء الحفظ لا يُنقل من شاشته الجديدة
+    if (!savedId || !isOpen()) return;
+    if (product) router.pop();
+    else router.replace({ name: 'product-details', productId: savedId });
   };
+
+  const leave = () => {
+    if (!form.saving) router.pop();
+  };
+
+  const header = <PageHeader title={product ? 'تعديل المنتج' : 'إضافة منتج'} onBack={leave} />;
+  if (form.storeGone) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        {header}
+        <EmptyState icon={<Store />} title={STORE_GONE} />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title={isEdit ? 'تعديل المنتج' : 'إضافة منتج'} onBack={() => router.pop()} />
-
-      <div className="space-y-5">
-        <section className="card p-4 space-y-4">
-          <div className="flex items-center gap-2">
-            <Package className="w-4 h-4 text-[var(--primary)]" />
-            <h3 className="text-[14px] font-bold text-[var(--text)]">بيانات المنتج</h3>
-          </div>
-          <TextField
-            label="اسم المنتج"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="مثال: جبنة بلدية 1 كغ"
-            error={error === 'اسم المنتج مطلوب' ? error : null}
+      {header}
+      {/* ما يُكتب أثناء الحفظ لن يُحفظ */}
+      <fieldset ref={fieldsRef} disabled={form.saving} className="min-w-0 space-y-5">
+        <FormSection icon={<Package />} title="بيانات المنتج">
+          <NameField form={form} />
+          <DescriptionField form={form} />
+          <MerchantCategoryField form={form} />
+          <PlaceField form={form} />
+          <BestSellerField form={form} />
+        </FormSection>
+        <FormSection icon={<ImageIcon />} title="صور المنتج">
+          <ImagesField form={form} />
+        </FormSection>
+        <FormSection icon={<FolderTree />} title="تصنيف ترندسي">
+          <TrendsyCategoryField form={form} />
+          <ExtraCategoriesField
+            value={form.draft.extraCategoryIds}
+            onChange={(extraCategoryIds) => form.change({ extraCategoryIds })}
+            mainId={form.draft.trendsyCategoryId}
+            rootIds={form.context.data?.store?.trendsyCategoryIds}
           />
-          <div className="grid grid-cols-2 gap-3">
-            <TextField
-              label="السعر"
-              required
-              value={price}
-              onChange={(e) => setPrice(e.target.value.replace(/[^\d.,]/g, ''))}
-              placeholder="0.0"
-              dir="ltr"
-              inputMode="decimal"
-              error={error === 'السعر غير صحيح' ? error : null}
-            />
-            <div>
-              <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">العملة</label>
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="w-full bg-[var(--input)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-[13px] text-[var(--text)]"
-              >
-                {currencyOptions.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <UnitField
-            value={unitValue}
-            unit={unit}
-            onValueChange={(next) => {
-              setUnitValue(next);
-              setUnitError(null);
-            }}
-            onUnitChange={(next) => {
-              setUnit(next);
-              setUnitError(null);
-            }}
-            error={unitError}
-          />
-
-          <PriceOptionsField
-            value={priceOptions}
-            onChange={(next) => {
-              setPriceOptions(next);
-              setOptionsError(null);
-            }}
-            currencyLabel={currencyLabels[currency]}
-            error={optionsError}
-          />
-
-          <VariantsField value={variants} onChange={setVariants} />
-
-          <CategoryAutocomplete label="التصنيف" value={category} onChange={setCategory} placeholder="اختر أو اكتب الفئة" />
-
-          <div className="flex items-center justify-between card rounded-[12px] px-3.5 py-3">
-            <div>
-              <p className="text-[13px] font-semibold text-[var(--text)]">الأنسب مبيعاً</p>
-              <p className="text-[11px] text-[var(--text-secondary)]">إبراز المنتج كمفضل لدى العملاء</p>
-            </div>
-            <Toggle checked={isBestSeller} onChange={setIsBestSeller} />
-          </div>
-
-          {branches.length > 0 && (
-            <div>
-              <label className="block text-[12px] font-semibold text-[var(--text-secondary)] mb-1.5">المكان</label>
-              <div className="flex items-center gap-2">
-                <span className="grid place-items-center w-8 h-8 rounded-lg bg-[var(--primary-surface-light)] text-[var(--primary)] shrink-0">
-                  <Split className="w-4 h-4" />
-                </span>
-                <select
-                  value={branchId}
-                  onChange={(e) => setBranchId(e.target.value)}
-                  className="flex-1 bg-[var(--input)] border border-[var(--border)] rounded-xl px-3 py-2.5 text-[13px] text-[var(--text)]"
-                >
-                  <option value="">المتجر الرئيسي</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      فرع: {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="card p-4">
-          <ImagePicker label="صور المنتج" value={imageUrls} onChange={setImageUrls} folder={folder} max={5} hint="حتى 5 صور" />
-        </section>
-
-        <section className="card p-4">
-          <TextArea label="الوصف" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="وصف المنتج ومكوناته" rows={4} />
-        </section>
+        </FormSection>
+        <AttributesSection form={form} />
+        <OptionsSection form={form} />
+        <EnglishSection form={form} />
 
         <div className="flex items-center justify-end gap-2 pb-6">
-          <Button variant="ghost" onClick={() => router.pop()} disabled={saving}>إلغاء</Button>
-          <Button onClick={submit} loading={saving}>{isEdit ? 'حفظ التعديلات' : 'إضافة المنتج'}</Button>
+          <UploadNote form={form} />
+          <Button variant="ghost" onClick={leave} disabled={form.saving}>إلغاء</Button>
+          <Button onClick={submit} loading={form.saving} disabled={form.uploading}>حفظ المنتج</Button>
         </div>
-      </div>
+      </fieldset>
     </div>
+  );
+}
+
+function AttributesSection({ form }: { form: ProductFormState }) {
+  const { index } = useTrendsyReference();
+  if (!index?.formFields(form.category, 'product').length) return null;
+  return (
+    <FormSection icon={<ListChecks />} title="تفاصيل المنتج">
+      <AttributeFields
+        category={form.category}
+        level="product"
+        values={form.draft.attributes}
+        onChange={(attributes) => form.change({ attributes })}
+      />
+    </FormSection>
+  );
+}
+
+function OptionsSection({ form }: { form: ProductFormState }) {
+  const { options } = form.draft;
+  return (
+    <FormSection icon={<Layers />} title="الأصناف والأسعار">
+      <CurrencyField form={form} />
+      {options.map((option, i) => (
+        <OptionCard key={option.key} form={form} option={option} position={i} />
+      ))}
+      <Button
+        variant="outline"
+        className="w-full"
+        onClick={form.addOption}
+        disabled={options.length >= MAX_OPTIONS}
+        icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+      >
+        إضافة صنف
+      </Button>
+    </FormSection>
+  );
+}
+
+function EnglishSection({ form }: { form: ProductFormState }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="card p-4">
+      <h3>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="flex w-full items-center gap-2 rounded-lg text-start text-[14px] font-bold text-[var(--text)] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0"
+        >
+          <Languages className="text-[var(--primary)]" />
+          <span className="flex-1">النص الإنجليزي (اختياري)</span>
+          <ChevronDown className={cn('text-[var(--text-muted)]', open && 'rotate-180')} aria-hidden="true" />
+        </button>
+      </h3>
+      {open && (
+        <div className="mt-4 space-y-4">
+          <TextField
+            label="اسم المنتج بالإنجليزي"
+            value={form.draft.nameEn}
+            onChange={(e) => form.change({ nameEn: e.target.value })}
+            maxLength={NAME_MAX}
+            dir="ltr"
+          />
+          <TextArea
+            label="الوصف بالإنجليزي"
+            value={form.draft.descriptionEn}
+            onChange={(e) => form.change({ descriptionEn: e.target.value })}
+            maxLength={DESCRIPTION_MAX}
+            rows={4}
+            dir="ltr"
+          />
+        </div>
+      )}
+    </section>
   );
 }

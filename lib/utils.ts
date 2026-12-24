@@ -1,10 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { normalizePhone } from './format';
+import { formatNumber, normalizePhone } from './format';
 import type { PeriodKey } from './types';
-
-export { formatNumber, formatPrice, formatUnit, normalizeDigits, normalizePhone, numericInput, parseNumber, phoneInput } from './format';
-export { formatProductPrice, priceRange } from './trendsy/options';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -18,14 +15,16 @@ export function formatDistanceText(distance?: number): string {
   return `${(distance / 1000).toFixed(1)} كم`;
 }
 
+/** وقت الساعة بنظام 12 ساعة: «10:05 ص»، «8:30 م». */
+function clock12(date: Date): string {
+  const hour = date.getHours();
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  return `${hour % 12 || 12}:${minute} ${hour < 12 ? 'ص' : 'م'}`;
+}
+
 export function formatDateTime(value: string | Date): string {
-  const date = typeof value === 'string' ? new Date(value) : value;
-  const local = new Date(date);
-  let hour = local.getHours();
-  if (hour === 0) hour = 12;
-  else if (hour > 12) hour -= 12;
-  const minute = local.getMinutes().toString().padStart(2, '0');
-  return `${local.getFullYear()}/${local.getMonth() + 1}/${local.getDate()} عند ${hour}:${minute}`;
+  const date = new Date(value);
+  return `${formatDateLocal(date)} عند ${clock12(date)}`;
 }
 
 export function formatDateLocal(value: string | Date): string {
@@ -33,56 +32,60 @@ export function formatDateLocal(value: string | Date): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-export function relativeTime(value: string | Date, now?: Date): string {
-  const date = typeof value === 'string' ? new Date(value) : value;
-  const current = now ?? new Date();
-  const diff = current.getTime() - date.getTime();
+/**
+ * «دقيقتين»، «3 دقائق»، «11 دقيقة»: صيغة المعدود بحسب عدده (arabic_count.dart في الموبايل).
+ * بعد المئة تحكم آخر خانتين: «103 أحداث»، «111 حدثاً». hundred صيغة المئة وأخواتها والصفر
+ * («100 حدث»)، وتغيب حين تطابق many.
+ */
+export function countText(
+  count: number,
+  one: string,
+  two: string,
+  few: string,
+  many: string,
+  hundred: string = many,
+): string {
+  if (count === 1) return one;
+  if (count === 2) return two;
+  const rest = count % 100;
+  return `${formatNumber(count)} ${rest < 3 ? hundred : rest <= 10 ? few : many}`;
+}
 
-  if (diff < 60 * 1000) return 'الآن';
+/** مدة بعد «منذ» أو «خلال». */
+export const hoursText = (n: number) => countText(n, 'ساعة واحدة', 'ساعتين', 'ساعات', 'ساعة');
+export const daysText = (n: number) => countText(n, 'يوم واحد', 'يومين', 'أيام', 'يوماً', 'يوم');
 
-  const minutes = Math.floor(diff / (60 * 1000));
-  if (minutes < 60) {
-    if (minutes === 1) return 'منذ دقيقة واحدة';
-    if (minutes === 2) return 'منذ دقيقتين';
-    return `منذ ${minutes} دقائق`;
-  }
+export function relativeTime(value: string | Date, now: Date = new Date()): string {
+  const minutes = Math.floor((now.getTime() - new Date(value).getTime()) / 60_000);
+  if (minutes < 1) return 'الآن';
+  if (minutes < 60) return `منذ ${countText(minutes, 'دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة')}`;
 
-  const hours = Math.floor(diff / (60 * 60 * 1000));
-  if (hours < 24) {
-    if (hours === 1) return 'منذ ساعة واحدة';
-    if (hours === 2) return 'منذ ساعتين';
-    return `منذ ${hours} ساعات`;
-  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `منذ ${hoursText(hours)}`;
 
-  const days = Math.floor(diff / (24 * 60 * 60 * 1000));
+  const days = Math.floor(hours / 24);
   if (days === 1) return 'أمس';
-  if (days === 2) return 'منذ يومين';
-  if (days < 7) return `منذ ${days} أيام`;
+  if (days < 7) return `منذ ${daysText(days)}`;
 
   return formatDateTime(value);
 }
 
-export function formatActivityTime(value: string | Date): string {
-  const date = typeof value === 'string' ? new Date(value) : value;
-  const local = new Date(date);
-  let hour = local.getHours();
-  if (hour === 0) hour = 12;
-  else if (hour > 12) hour -= 12;
-  const minute = local.getMinutes().toString().padStart(2, '0');
-  return `${local.getFullYear()}/${local.getMonth() + 1}/${local.getDate()}، ${hour}:${minute}`;
-}
-
 // ─────────────── Validators (تعيد سبب الخطأ أو null) ───────────────
-
-export function required(value?: string | null, message = 'هذا الحقل مطلوب'): string | null {
-  if (value === null || value === undefined || String(value).trim() === '') return message;
-  return null;
-}
 
 export function nameValidator(value?: string | null, fieldName = 'الاسم'): string | null {
   const name = value?.trim() ?? '';
   if (!name) return `${fieldName} مطلوب`;
   if (name.length < 2) return `${fieldName} قصير جداً`;
+  return null;
+}
+
+/** أطول اسم لحساب. */
+export const ACCOUNT_NAME_MAX = 120;
+
+export function emailValidator(value?: string | null): string | null {
+  const email = value?.trim() ?? '';
+  if (!email) return 'البريد الإلكتروني مطلوب';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'صيغة البريد الإلكتروني غير صحيحة';
   return null;
 }
 
@@ -98,36 +101,6 @@ export function phoneValidator(value?: string | null): string | null {
   const phone = normalizePhone(value ?? '');
   if (!phone) return null;
   if (!/^\+?\d{7,15}$/.test(phone)) return 'رقم الهاتف غير صحيح';
-  return null;
-}
-
-export function emailValidator(value?: string | null): string | null {
-  const email = value?.trim() ?? '';
-  if (!email) return 'البريد الإلكتروني مطلوب';
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'صيغة البريد الإلكتروني غير صحيحة';
-  return null;
-}
-
-export function passwordValidator(value?: string | null, minLength = 8): string | null {
-  const password = value ?? '';
-  if (!password) return 'كلمة المرور مطلوبة';
-  if (password.length < minLength) {
-    return `كلمة المرور يجب أن تكون ${minLength} محارف على الأقل`;
-  }
-  return null;
-}
-
-export function isFormValid(errors: Record<string, string | null>): boolean {
-  return Object.values(errors).every((e) => e === null || e === undefined);
-}
-
-/** مدقق بيانات المستخدم في إدارة الحسابات: الاسم والبريد (البريد للعرض فقط لا يُعدَّل). */
-export function userValidator(fullName?: string | null, email?: string | null): string | null {
-  const nameError = nameValidator(fullName);
-  if (nameError) return nameError;
-  if (email !== undefined && email !== null && String(email).trim() !== '') {
-    return emailValidator(email);
-  }
   return null;
 }
 
@@ -165,16 +138,6 @@ export function generatePassword(length = 12): string {
   return chars.join('');
 }
 
-export function uid(): string {
-  return (
-    Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
-  );
-}
-
-export function isWithinPageRange(index: number, page: number, size: number): boolean {
-  return index < page * size;
-}
-
 export function getPeriodRange(
   period: PeriodKey,
   now: Date = new Date(),
@@ -207,14 +170,3 @@ export function getPeriodRange(
   return { from, to };
 }
 
-export function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-export function toSupabaseTimestamp(date: Date): string {
-  return date.toISOString();
-}

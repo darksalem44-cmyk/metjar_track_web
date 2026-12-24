@@ -38,7 +38,10 @@ export interface TrendsyIndex extends TrendsyLabels {
   marketGroups: { kind: string; markets: TrendsyMarket[] }[];
   /** وحدات «وحدة البيع». وحدة الصنف الحالية تبقى قابلة للاختيار ولو لم تكن من وحدات ترندسي. */
   unitChoices(current?: string): TrendsyUnit[];
-  /** حقول التصنيف في مستوى واحد، الإلزامية أولاً. حقل لا تعريف لخاصيته لا يمكن عرضه فيُترك. */
+  /**
+   * حقول التصنيف في مستوى واحد، الإلزامية أولاً. حقل لا تعريف لخاصيته أو نوعها أحدث من هذه النسخة
+   * لا يمكن عرضه فيُترك، وقيمته المحفوظة تبقى.
+   */
   formFields(category: TrendsyCategory | undefined, level: TrendsyFieldLevel): FormField[];
   /**
    * التصنيفات النهائية النشطة مجمّعة تحت جذورها، ضمن rootIds إن كانت محدّدة
@@ -46,6 +49,8 @@ export interface TrendsyIndex extends TrendsyLabels {
    */
   leafGroups(filter?: { rootIds?: string[]; search?: string; excludeIds?: string[] }): CategoryGroup[];
 }
+
+const FIELD_TYPES = new Set<string>(['select', 'multi_select', 'number', 'text', 'boolean'] satisfies TrendsyAttribute['type'][]);
 
 /** يوحّد النص للبحث: بلا تشكيل، والألف والياء والتاء المربوطة بصورة واحدة. */
 export function searchText(text: string): string {
@@ -117,7 +122,7 @@ export function indexReference(reference: TrendsyReference): TrendsyIndex {
         .filter((f) => f.level === level)
         .flatMap((f) => {
           const attribute = labels.attribute(f.code);
-          return attribute ? [{ ...f, attribute }] : [];
+          return attribute && FIELD_TYPES.has(attribute.type) ? [{ ...f, attribute }] : [];
         });
       return [...fields.filter((f) => f.required), ...fields.filter((f) => !f.required)];
     },
@@ -138,4 +143,17 @@ export function indexReference(reference: TrendsyReference): TrendsyIndex {
   };
   indexes.set(reference, index);
   return index;
+}
+
+// ─────────────── اسم المحفوظ ───────────────
+// ما لا يُعرف اسمه يبقى ظاهراً كاختيار قائم بدل أن يبدو الحقل فارغاً
+
+/** مسار التصنيف المحفوظ، حتى المعطّل. index: null قبل وصول المراجع. */
+export function categoryName(index: TrendsyIndex | null, id: string): string {
+  return index?.category(id)?.pathAr ?? (index ? 'تصنيف لم يعد في ترندسي' : 'تصنيف محفوظ');
+}
+
+/** اسم السوق المحفوظ، حتى المعطّل. */
+export function marketName(index: TrendsyIndex | null, id: string): string {
+  return index?.market(id)?.nameAr ?? (index ? 'سوق لم يعد في ترندسي' : 'سوق محفوظ');
 }

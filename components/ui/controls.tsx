@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useState } from 'react';
+import { numericInput } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 
@@ -123,11 +124,14 @@ export function Chip({
 }
 
 export function Toggle({
+  label,
   checked,
   onChange,
   disabled,
   size = 'md',
 }: {
+  /** اسم المفتاح لقارئ الشاشة، حين لا يكون داخل <label>. */
+  label?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -139,6 +143,7 @@ export function Toggle({
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -190,7 +195,6 @@ export function EmptyState({
 /**
  * نافذة أرقام الصفحات المنزلقة حول الصفحة الحالية.
  * مثال: 100 صفحة والصفحة الحالية 55 → [1, «…», 53, 54, 55, 56, 57, «…», 100]
- * دالة خالصة تُختبر في __smoke__.mjs — بلا أي اعتماد على React.
  */
 export function paginationWindow(
   current: number,
@@ -221,7 +225,7 @@ export function paginationWindow(
  * مؤشر ترقيم صفحات كامل: أرقام بنافذة منزلقة + سابق/تالي + إدخال قفز مباشر.
  * يتيح الانتقال من الصفحة 1 إلى 55 من أصل 100 بضغطة واحدة أو بكتابة الرقم.
  */
-export function NumbersPaginationFooter({
+function NumbersPaginationFooter({
   page,
   totalPages,
   onPage,
@@ -281,17 +285,16 @@ export function NumbersPaginationFooter({
         <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
           <span>الانتقال إلى صفحة</span>
           <input
-            type="number"
-            min={1}
-            max={safeTotal}
+            inputMode="numeric"
+            aria-label="رقم الصفحة"
             value={jumpValue}
-            onChange={(e) => setJumpValue(e.target.value)}
+            onChange={(e) => setJumpValue(numericInput(e.target.value))}
             onKeyDown={(e) => {
               if (e.key === 'Enter') submitJump();
             }}
             placeholder="1"
             dir="ltr"
-            className="w-16 h-7 text-center rounded-lg field bg-[var(--surface)] px-1 text-[12px] text-[var(--text)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-16 h-7 text-center rounded-lg field bg-[var(--surface)] px-1 text-[12px] text-[var(--text)]"
           />
           <span>من {safeTotal}</span>
           <Button variant="ghost" size="sm" onClick={submitJump} disabled={loading}>

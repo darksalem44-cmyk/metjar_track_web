@@ -12,9 +12,11 @@ const MANAGER_ONLY_VIEWS: View['name'][] = [
   'alerts-archive',
   'backup',
   'store-product-stats',
+  'trendsy-export',
 ];
 
 export function canAccessView(profile: Profile, view: View): boolean {
+  if (view.name === 'category-map') return canEdit(profile);
   return profile.role === 'manager' || !MANAGER_ONLY_VIEWS.includes(view.name);
 }
 

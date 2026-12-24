@@ -101,7 +101,7 @@ describe('العرض', () => {
 describe('المراجع', () => {
   const root = (id: string, sort: number, over = {}) => category({ id, rootId: id, depth: 0, sort, isLeaf: false, nameAr: id, ...over });
   const index = indexReference({
-    attributes,
+    attributes: [...attributes, { code: 'newer', labelAr: 'نوع جديد', type: 'date' as 'text', options: [] }],
     units: [{ code: 'g', dimension: 'mass', symbol: 'غ', nameAr: 'غرام', sort: 1 }],
     markets: [
       { id: 'm2', code: 'M2', slug: 'm2', nameAr: 'مول', kind: 'mall', sort: 2, isActive: true },
@@ -147,11 +147,12 @@ describe('المراجع', () => {
     expect(index.unitChoices('carton').at(-1)).toMatchObject({ code: 'carton', nameAr: 'كرتونة' });
   });
 
-  it('حقول النموذج: الإلزامية أولاً، وما لا تعريف لخاصيته يُترك', () => {
+  it('حقول النموذج: الإلزامية أولاً، وما لا تعريف لخاصيته أو نوعها أحدث يُترك', () => {
     const c = category({
       fields: [
         { code: 'material', level: 'product', required: false },
         { code: 'ghost', level: 'product', required: true },
+        { code: 'newer', level: 'product', required: true },
         { code: 'volume', level: 'product', required: true },
         { code: 'handmade', level: 'variant', required: true },
       ],

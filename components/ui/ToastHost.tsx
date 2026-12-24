@@ -38,7 +38,7 @@ export default function ToastHost() {
             </span>
           )}
           <p
-            className={`text-[13px] font-semibold leading-relaxed ${
+            className={`text-[13px] font-semibold leading-relaxed whitespace-pre-line ${
               item.type === 'error' ? 'text-[var(--error-text)]' : 'text-[var(--text)]'
             }`}
           >

@@ -1,18 +1,18 @@
 ﻿import { supabase } from '@/lib/supabase';
 import type { Branch, CustomFields } from '@/lib/types';
-import type { Row } from './base';
 import { translateError } from '@/lib/constants';
 import { buildCustomFields, customFieldEntries } from '@/lib/custom-fields';
 import { normalizePhone } from '@/lib/format';
 import { cacheBump } from '@/lib/cache';
+import { changedColumns, insertOnce, positionColumns, textColumn, type Row } from './base';
 
 /** الأعمدة التي يقرؤها mapBranch — بدل سحب كل أعمدة الجدول. */
 const BRANCH_SELECT =
   'id, store_id, name, branch_code, category, phone, latitude, longitude, address, notes, cover_image_urls, ' +
   'signage_image_url, open_at, close_at, is_active, shamcash_wallet_id, shamcash_qr_image_url, paymera_wallet_id, ' +
-  'paymera_qr_image_url, custom_fields, created_by, created_at, updated_at';
+  'paymera_qr_image_url, custom_fields, actual_distance, created_by, created_at, updated_at';
 
-export function mapBranch(row: Row): Branch {
+function mapBranch(row: Row): Branch {
   return {
     id: row.id,
     storeId: row.store_id,
@@ -34,6 +34,7 @@ export function mapBranch(row: Row): Branch {
     paymeraWalletId: row.paymera_wallet_id ?? undefined,
     paymeraQrImageUrl: row.paymera_qr_image_url ?? undefined,
     customFields: row.custom_fields ?? {},
+    actualDistance: row.actual_distance ?? undefined,
     createdBy: row.created_by ?? '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -86,44 +87,53 @@ export interface BranchInput {
 /** أعمدة الفرع للإدخال والتعديل معاً. */
 function toRow(input: BranchInput): Row {
   return {
-    name: input.name,
-    branch_code: input.branchCode || null,
-    category: input.category || null,
+    name: input.name.trim(),
+    branch_code: textColumn(input.branchCode),
+    category: textColumn(input.category),
     phone: normalizePhone(input.phone ?? '') || null,
-    address: input.address || null,
-    notes: input.notes || null,
-    latitude: input.latitude ?? null,
-    longitude: input.longitude ?? null,
+    address: textColumn(input.address),
+    notes: textColumn(input.notes),
+    ...positionColumns(input),
     cover_image_urls: input.coverImageUrls,
     signage_image_url: input.signageImageUrl || null,
-    open_at: input.openAt || null,
-    close_at: input.closeAt || null,
-    shamcash_wallet_id: input.shamcashWalletId || null,
+    // القاعدة تعيد «08:00:00» والنموذج يكتب «08:00»
+    open_at: input.openAt.slice(0, 5) || null,
+    close_at: input.closeAt?.slice(0, 5) || null,
+    shamcash_wallet_id: textColumn(input.shamcashWalletId),
     shamcash_qr_image_url: input.shamcashQrImageUrl || null,
-    paymera_wallet_id: input.paymeraWalletId || null,
+    paymera_wallet_id: textColumn(input.paymeraWalletId),
     paymera_qr_image_url: input.paymeraQrImageUrl || null,
     custom_fields: buildCustomFields(customFieldEntries(input.customFields), input.customFields),
     is_active: input.isActive,
   };
 }
 
-export async function createBranch(input: BranchInput, createdBy: string): Promise<Branch> {
+/** id يولّده النموذج مرة ويرسله مع كل محاولة، فلا تنشئ الإعادة بعد ردّ ضائع فرعاً ثانياً. */
+export async function createBranch(
+  input: BranchInput,
+  createdBy: string,
+  id: string = crypto.randomUUID(),
+): Promise<Branch> {
   const row = {
     ...toRow(input),
+    id,
     store_id: input.storeId,
     user_latitude: input.userLatitude ?? null,
     user_longitude: input.userLongitude ?? null,
     created_by: createdBy,
   };
-  const { data, error } = await supabase.from('branches').insert(row).select(BRANCH_SELECT).single();
-  if (error) throw translateError(error);
+  const { saved, outdated } = await insertOnce('branches', row, BRANCH_SELECT);
   cacheBump('stores');
   cacheBump('branches');
-  return mapBranch(data);
+  // ما كُتب بعد المحاولة التي وصلت تعديلٌ على ما حُفظ فيها
+  return outdated ? updateBranch(id, input, mapBranch(saved)) : mapBranch(saved);
 }
 
-export async function updateBranch(id: string, input: BranchInput): Promise<Branch> {
-  const row = { ...toRow(input), updated_at: new Date().toISOString() };
+/** current: الفرع كما هو محفوظ الآن. تُرسل عندها الأعمدة التي تختلف عنه فقط، وبلا اختلاف لا يُرسل شيء. */
+export async function updateBranch(id: string, input: BranchInput, current?: Branch): Promise<Branch> {
+  const columns = current ? changedColumns(toRow(input), toRow(current)) : toRow(input);
+  if (current && !columns) return current;
+  const row = { ...columns, updated_at: new Date().toISOString() };
   const { data, error } = await supabase.from('branches').update(row).eq('id', id).select(BRANCH_SELECT).single();
   if (error) throw translateError(error);
   cacheBump('stores');
@@ -139,12 +149,6 @@ export async function deleteBranch(branchId: string, confirmationName: string): 
   });
   if (error) throw translateError(error);
   cacheBump('stores');
-  cacheBump('branches');
-}
-
-export async function assignBranchCode(branchId: string, code: string): Promise<void> {
-  const { error } = await supabase.from('branches').update({ branch_code: code }).eq('id', branchId);
-  if (error) throw translateError(error);
   cacheBump('branches');
 }
 

@@ -35,7 +35,7 @@ function ClickCatcher({ onSelect }: { onSelect?: (p: LatLngValue) => void }) {
   return null;
 }
 
-function FlyTo({ center }: { center?: LatLngValue }) {
+function FlyTo({ center, start }: { center?: LatLngValue; start?: LatLngValue }) {
   const map = useMapEvents({});
   const prev = useRef<string | undefined>(undefined);
   const destroyed = useRef(false);
@@ -53,34 +53,43 @@ function FlyTo({ center }: { center?: LatLngValue }) {
   }, [map]);
 
   useEffect(() => {
-    if (!center || destroyed.current) return;
-    const key = `${center.latitude},${center.longitude}`;
+    // start يُستعمل مرة واحدة: إلغاء الموقع المحدد لا يعيد الخريطة إليه
+    const target = center ?? (prev.current === undefined ? start : undefined);
+    if (!target || destroyed.current) return;
+    const key = `${target.latitude},${target.longitude}`;
     if (prev.current === key) return;
     prev.current = key;
-    map.flyTo([center.latitude, center.longitude], Math.max(map.getZoom(), 13), { duration: 0.6 });
-  }, [center, map]);
+    map.flyTo([target.latitude, target.longitude], Math.max(map.getZoom(), 13), { duration: 0.6 });
+  }, [center, start, map]);
   return null;
 }
 
+/** دمشق، كما في تطبيق الموبايل. */
+const DEFAULT_VIEW: LatLngValue = { latitude: 33.5138, longitude: 36.2765 };
+
+/** خريطة بدبوس واحد. بلا onSelect للعرض فقط، ولا تخطف عجلة التمرير من الصفحة. */
 export default function LocationMap({
   center,
+  start,
   onSelect,
   zoom = 13,
-  className,
   heightClass = 'h-[260px]',
 }: {
+  /** الموقع المحدد (الدبوس). */
   center?: LatLngValue;
+  /** ما تبدأ منه الخريطة قبل تحديد موقع، ولو وصل بعد فتحها. */
+  start?: LatLngValue;
   onSelect?: (p: LatLngValue) => void;
   zoom?: number;
-  className?: string;
   heightClass?: string;
 }) {
+  const view = center ?? start ?? DEFAULT_VIEW;
   return (
-    <div className={cn('relative rounded-xl overflow-hidden border border-[var(--border)] z-0', heightClass, className)}>
+    <div className={cn('relative rounded-xl overflow-hidden border border-[var(--border)] z-0', heightClass)}>
       <MapContainer
-        center={center ? [center.latitude, center.longitude] : [34.8021, 38.9968]}
+        center={[view.latitude, view.longitude]}
         zoom={zoom}
-        scrollWheelZoom
+        scrollWheelZoom={!!onSelect}
         style={{ height: '100%', width: '100%' }}
       >
         <TileLayer
@@ -89,7 +98,7 @@ export default function LocationMap({
         />
         <ClickCatcher onSelect={onSelect} />
         {center && <Marker position={[center.latitude, center.longitude]} icon={pinIcon} />}
-        <FlyTo center={center} />
+        <FlyTo center={center} start={start} />
       </MapContainer>
       {onSelect && (
         <div className="absolute bottom-2 inset-x-2 z-[500] flex items-center justify-center">
@@ -102,5 +111,3 @@ export default function LocationMap({
     </div>
   );
 }
-
-export { pinIcon };

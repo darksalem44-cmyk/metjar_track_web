@@ -1,26 +1,20 @@
 'use client';
 
 import React, { useEffect, useEffectEvent, useId, useRef } from 'react';
-import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
-import { Button, Spinner } from './controls';
+import { Button } from './controls';
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** عدّاد مشترك: نافذتان فوق بعضهما لا تتركان الصفحة مقفلة عن التمرير بعد إغلاق إحداهما. */
-let scrollLocks = 0;
+/**
+ * النوافذ المفتوحة من الأقدم إلى الأحدث. لوحة المفاتيح للأخيرة وحدها، والصفحة مقفلة عن التمرير
+ * ما دامت إحداها مفتوحة.
+ */
+const openModals: object[] = [];
 
-function lockBodyScroll() {
-  if (typeof document === 'undefined') return;
-  scrollLocks += 1;
-  document.body.style.overflow = 'hidden';
-}
-
-function unlockBodyScroll() {
-  if (typeof document === 'undefined') return;
-  scrollLocks = Math.max(0, scrollLocks - 1);
-  if (scrollLocks === 0) document.body.style.overflow = '';
+function lockScrollWhileOpen() {
+  document.body.style.overflow = openModals.length > 0 ? 'hidden' : '';
 }
 
 export function Modal({
@@ -30,7 +24,6 @@ export function Modal({
   children,
   footer,
   maxWidth = 480,
-  hidden,
 }: {
   open: boolean;
   onClose: () => void;
@@ -38,7 +31,6 @@ export function Modal({
   children: React.ReactNode;
   footer?: React.ReactNode;
   maxWidth?: number;
-  hidden?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -47,7 +39,7 @@ export function Modal({
   const requestClose = useEffectEvent(() => onClose());
 
   useEffect(() => {
-    if (!open || hidden) return;
+    if (!open) return;
     const panel = panelRef.current;
     const opener = document.activeElement as HTMLElement | null;
     const focusables = () => Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
@@ -55,9 +47,12 @@ export function Modal({
       'input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
     );
     (preferred ?? panel)?.focus();
-    lockBodyScroll();
+    const self = {};
+    openModals.push(self);
+    lockScrollWhileOpen();
 
     const onKey = (e: KeyboardEvent) => {
+      if (openModals[openModals.length - 1] !== self) return;
       if (e.key === 'Escape') {
         requestClose();
         return;
@@ -83,12 +78,13 @@ export function Modal({
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      unlockBodyScroll();
+      openModals.splice(openModals.indexOf(self), 1);
+      lockScrollWhileOpen();
       opener?.focus?.();
     };
-  }, [open, hidden]);
+  }, [open]);
 
-  if (!open || hidden) return null;
+  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -139,7 +135,6 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   children,
-  hidden,
 }: {
   open: boolean;
   title: string;
@@ -151,10 +146,9 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
   children?: React.ReactNode;
-  hidden?: boolean;
 }) {
   return (
-    <Modal open={open} onClose={hidden ? () => {} : onClose} title={title} hidden={hidden}>
+    <Modal open={open} onClose={onClose} title={title}>
       {message && <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">{message}</p>}
       {children}
       <div className="flex items-center justify-end gap-2 mt-5">
@@ -168,14 +162,3 @@ export function ConfirmDialog({
     </Modal>
   );
 }
-
-export function LoadingBlock({ text }: { text?: string }) {
-  return (
-    <div className="flex items-center justify-center py-12 gap-2">
-      <Spinner size={22} />
-      {text && <span className="text-[13px] text-[var(--text-secondary)]">{text}</span>}
-    </div>
-  );
-}
-
-export { cn };

@@ -5,7 +5,6 @@ export type ActivityEntityType = 'store' | 'branch' | 'product';
 export type ActivityActorRole = 'all' | 'manager' | 'merchant' | 'employee';
 export type PeriodKey = 'today' | 'yesterday' | 'last7' | 'last30' | 'custom';
 export type AccountFilter = 'all' | 'active' | 'disabled' | 'withPermissions';
-export type AccountTypeFilter = 'merchant' | 'employee';
 
 /** قيم حقول يحدّدها المستخدم في نموذج المتجر/الفرع؛ تُكتب أيضاً من تطبيق الموبايل. */
 export type CustomFields = Record<string, string | number | boolean | null>;
@@ -89,6 +88,8 @@ export interface Branch {
   shamcashQrImageUrl?: string;
   paymeraWalletId?: string;
   paymeraQrImageUrl?: string;
+  /** المسافة بين موقع الموظف لحظة الإضافة وموقع الفرع، بالمتر. */
+  actualDistance?: number;
   customFields: CustomFields;
   deletedAt?: string;
   createdBy: string;
@@ -287,9 +288,4 @@ export interface DailyPoint {
   updated: number;
   deleted: number;
   total: number;
-}
-
-export interface ActivityEventGroup {
-  label: string;
-  events: ActivityEvent[];
 }

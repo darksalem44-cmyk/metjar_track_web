@@ -71,7 +71,7 @@ export async function assignTrendsyCategory(input: {
 
 const EXPORT_SELECT =
   'id, name, name_en, description, description_en, price, currency, unit_value, unit, variants, price_options, ' +
-  'trendsy_category_id, attributes, options, trendsy_missing';
+  'trendsy_category_id, extra_category_ids, attributes, options, trendsy_missing';
 
 /** كل منتجات المتجر بالأعمدة التي يحتاجها ملف الاستيراد، بترتيب إضافتها. */
 export async function fetchExportProducts(storeId: string): Promise<ExportProduct[]> {
@@ -93,6 +93,7 @@ export async function fetchExportProducts(storeId: string): Promise<ExportProduc
     descriptionEn: p.descriptionEn,
     currency: p.currency,
     trendsyCategoryId: p.trendsyCategoryId,
+    extraCategoryIds: p.extraCategoryIds,
     attributes: p.attributes,
     options: effectiveOptions(p),
     missing: p.trendsyMissing ?? [],

@@ -1,12 +1,4 @@
-import type {
-  AccountFilter,
-  ActivityAction,
-  ActivityEntityType,
-  CurrencyCode,
-  PeriodKey,
-  UserRole,
-  WeekDay,
-} from './types';
+import type { CurrencyCode, PeriodKey, UserRole, WeekDay } from './types';
 
 export const AppConstants = {
   supabaseUrl: 'https://edbzutvunzkfujsatuwb.supabase.co',
@@ -23,18 +15,49 @@ export const AppConstants = {
   vapidPublicKey: '',
 };
 
-export const STORE_IMAGE_PREFIX = 'stores/';
-export const BRANCH_IMAGE_PREFIX = 'branches/';
-export const PRODUCT_IMAGE_PREFIX = 'products/';
-export const DEFAULT_CONFIRM_NAME = 'موافق';
-
+/** الفئات المقترحة في حقول الفئة. القائمة نفسها في الموبايل (store_categories.dart). */
 export const storeCategories: string[] = [
-  // المطاعم والمواد الغذائية
+  // المواد الغذائية والبقالة
+  'سوبر ماركت',
+  'هايبر ماركت',
+  'ميني ماركت',
+  'بقالة',
+  'مواد غذائية',
+  'ألبان وأجبان',
+  'لحوم',
+  'دواجن',
+  'سمك',
+  'خضار وفواكه',
+  'مكسرات وتمر',
+  'حلويات شرقية',
+  'سكاكر وحلويات',
+  'شوكولاتة',
+  'مثلجات',
+  'مشروبات',
+  'عصائر',
+  'قهوة',
+  'شاي',
+  'عسل ومربى',
+  'معلبات',
+  'زيوت وبهارات',
+  'مجمدات',
+  'أغذية صحية',
+  'أغذية عضوية',
+  'مأكولات بحرية',
+  'معجنات مجمدة',
+  'أجبان وحلويات',
+  'مخزن حبوب',
+
+  // المطاعم والمأكولات
   'مطعم',
+  'مطعم شعبي',
+  'مطعم مشويات',
+  'مطعم عربي',
+  'مطعم شرقي',
+  'مطعم فاخر',
   'مطعم مأكولات شرقية',
   'مطعم مأكولات غربية',
   'مأكولات شعبية',
-  'مأكولات بحرية',
   'وجبات سريعة',
   'برغر',
   'شاورما',
@@ -82,7 +105,7 @@ export const storeCategories: string[] = [
   'ملابس داخلية',
   'نظارات شمسية',
 
-  // الالكترونيات والأجهزة
+  // الإلكترونيات والأجهزة
   'إلكترونيات',
   'أجهزة كهربائية منزلية',
   'موبايلات',
@@ -96,7 +119,7 @@ export const storeCategories: string[] = [
   'أجهزة صوتية',
   'شاشات',
   'برمجة وأنظمة',
-  'أنواع الالكترون',
+  'قطع إلكترونية',
 
   // المنزل والحديقة والأدوات
   'أدوات منزلية',
@@ -174,7 +197,7 @@ export const storeCategories: string[] = [
   // الصحة والرياضة
   'رياضة',
   'معدات رياضية',
-  'نادي رياضي',
+  'نادٍ رياضي',
   'رياضة مغامرة',
   'لباس رياضي',
   'صحة وتجميل',
@@ -198,25 +221,6 @@ export const periodOptions: { value: PeriodKey; label: string }[] = [
   { value: 'custom', label: 'مخصص' },
 ];
 
-export const activityActionLabels: Record<ActivityAction, string> = {
-  created: 'إضافة',
-  updated: 'تعديل',
-  deleted: 'حذف',
-};
-
-export const activityEntityLabels: Record<ActivityEntityType, string> = {
-  store: 'متاجر',
-  branch: 'فروع',
-  product: 'منتجات',
-};
-
-export const accountFilterOptions: { value: AccountFilter; label: string }[] = [
-  { value: 'all', label: 'الكل' },
-  { value: 'active', label: 'نشط' },
-  { value: 'disabled', label: 'معطّل' },
-  { value: 'withPermissions', label: 'بصلاحيات' },
-];
-
 export const roleLabels: Record<UserRole, string> = {
   merchant: 'تاجر',
   employee: 'موظف',
@@ -224,7 +228,7 @@ export const roleLabels: Record<UserRole, string> = {
 };
 
 /** وحدات قياس المنتج مجمّعة حسب النوع؛ الرمز يُخزَّن في products.unit. */
-export const unitGroups: { label: string; units: { value: string; label: string }[] }[] = [
+const unitGroups: { label: string; units: { value: string; label: string }[] }[] = [
   {
     label: 'الوزن',
     units: [
@@ -289,6 +293,9 @@ export const currencyLabels: Record<CurrencyCode, string> = {
   TRY: 'ل.ت',
 };
 
+/** أسماء المحافظ الإلكترونية كما تُكتب في كل الشاشات. */
+export const walletNames = { shamcash: 'شام كاش', paymera: 'Paymera' } as const;
+
 /** أيام الأسبوع بترتيب العرض (السبت أولاً). */
 export const weekDayLabels: Record<WeekDay, string> = {
   sat: 'السبت',
@@ -308,15 +315,14 @@ export const marketKindLabels: Record<string, string> = {
 };
 
 // رسائل الخطأ العربية الموحّدة
-export const errorMessages: Record<string, string> = {
-  'Invalid login credentials': 'بيانات الدخول غير صحيحة',
-  'Email not confirmed': 'البريد الإلكتروني غير مفعّل بعد',
+const errorMessages: Record<string, string> = {
+  'Invalid login credentials': 'البريد الإلكتروني أو كلمة المرور غير صحيحة',
+  'Email not confirmed': 'لم يتم تأكيد بريدك الإلكتروني بعد. تحقق من رسالة التأكيد',
   'User already registered': 'هذا البريد الإلكتروني مسجّل مسبقاً',
+  'has already been registered': 'هذا البريد الإلكتروني مسجّل مسبقاً',
   'Password should be at least 6 characters': 'كلمة المرور يجب أن تكون 6 محارف على الأقل',
   'Signup requires email and password': 'يرجى تعبئة البريد الإلكتروني وكلمة المرور',
-  'For security purposes, you can only request this after 60 seconds': 'لأسباب أمنية، يمكنك طلب استعادة كلمة المرور مرة أخرى بعد 60 ثانية',
-  'For security purposes, you can only request this once every 60 seconds': 'لأسباب أمنية، يمكنك طلب استعادة كلمة المرور مرة أخرى بعد 60 ثانية',
-  'For security purposes, you can only request this after 120 seconds': 'لأسباب أمنية، يمكنك طلب استعادة كلمة المرور مرة أخرى بعد دقيقتين',
+  'For security purposes': 'تم تجاوز عدد المحاولات المسموح. حاول بعد قليل',
   'The email confirmation link is invalid or has expired': 'رابط تأكيد البريد غير صالح أو منتهي',
   'User not found': 'المستخدم غير موجود',
   'Invalid password': 'كلمة المرور غير صحيحة',
@@ -326,11 +332,11 @@ export const errorMessages: Record<string, string> = {
   'Phone number already registered': 'رقم الهاتف مسجّل مسبقاً',
   'database does not allow nulls': 'تعذّر إتمام العملية',
   'Invalid recovery token': 'رابط الاستعادة غير صالح',
-  'Failed to fetch': 'تعذّر الاتصال بالخادم',
-  'Load failed': 'تعذّر الاتصال بالخادم', // Safari
-  'NetworkError when attempting': 'تعذّر الاتصال بالخادم', // Firefox
-  'Network error': 'خطأ في الشبكة',
-  'rate limit': 'محاولات كثيرة، انتظر قليلاً ثم أعد المحاولة',
+  'Failed to fetch': 'تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى',
+  'Load failed': 'تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى', // Safari
+  'NetworkError when attempting': 'تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى', // Firefox
+  'Network error': 'تعذّر الاتصال بالإنترنت. تحقق من اتصالك وحاول مرة أخرى',
+  'rate limit': 'تم تجاوز عدد المحاولات المسموح. حاول بعد قليل',
   'JWT expired': 'انتهت الجلسة، سجّل الدخول من جديد',
   '410 Gone': 'انتهت صلاحية الرابط',
   // دوال ومشغّلات قاعدة البيانات
