@@ -5,6 +5,7 @@ import { getActorDaily, getTimeline, type ActorDay } from '@/lib/data/activities
 import type { ActivityEvent } from '@/lib/types';
 import { ActionCounts, EventRow } from '../ActivityParts';
 import ActivityTimeline from '../ActivityTimeline';
+import type { PeriodSelection } from '../period';
 import type { PeriodState } from '../PeriodFilter';
 import UserReport from '../UserReport';
 
@@ -102,9 +103,20 @@ describe('UserReport', () => {
   const day = (partial: Partial<ActorDay>): ActorDay => ({
     day: '2026-09-01', created: 0, updated: 0, deleted: 0, total: 0, stores: 0, branches: 0, products: 0, ...partial,
   });
-  const open = async () => {
-    shown = await mount(<UserReport actorId="u1" role="manager" actorName="سارة" actorEmail="" />);
+  const open = async (openingPeriod?: PeriodSelection) => {
+    shown = await mount(
+      <UserReport actorId="u1" role="manager" actorName="سارة" actorEmail="" openingPeriod={openingPeriod} />,
+    );
   };
+
+  it('يفتح على الفترة التي عُدّت بها أحداثه في القائمة، ومنها «الكل»', async () => {
+    vi.mocked(getActorDaily).mockResolvedValue([day({ created: 1234, total: 1234, products: 1234 })]);
+    await open({ key: 'all', customFrom: '', customTo: '' });
+    const chosen = shown.page.all((n) => n.attributes.get('aria-pressed') === 'true').map((n) => n.textContent);
+    expect(chosen[0]).toBe('الكل');
+    expect(vi.mocked(getActorDaily).mock.calls[0][0].from.getFullYear()).toBeLessThan(2021);
+    expect(shown.page.textContent).toContain('1,234إجمالي الأحداث');
+  });
 
   it('أعداد المتاجر والفروع والمنتجات من أيام الإجمالي نفسها، وآخر نشاط أحدث حدث', async () => {
     vi.mocked(getActorDaily).mockResolvedValue([

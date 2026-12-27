@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useCallback, useMemo, useEf
 import { isReadinessFilter, type ReadinessFilter } from '@/lib/trendsy/missing';
 import type { ProductDraft } from '@/lib/trendsy/draft';
 import type { ActivityActorRole } from '@/lib/types';
+import type { PeriodSelection } from './activities/period';
 import { discardUnsavedChanges, hasUnsavedChanges } from './forms/unsavedChanges';
 import { KEPT_KEY } from './keptState';
 import { ConfirmDialog } from './ui/modals';
@@ -47,7 +48,15 @@ export type View =
   | { name: 'accounts' }
   /** بلا type: كل الحسابات. */
   | { name: 'activities'; type?: 'merchants' | 'employees' }
-  | { name: 'user-report'; actorId: string; role: ActivityActorRole; actorName?: string; actorEmail?: string }
+  | {
+      name: 'user-report';
+      actorId: string;
+      role: ActivityActorRole;
+      actorName?: string;
+      actorEmail?: string;
+      /** فترة القائمة التي فُتح منها. تبقى في سجل المتصفح ولا تظهر في العنوان. */
+      period?: PeriodSelection;
+    }
   | { name: 'alerts' }
   | { name: 'alerts-archive' }
   | { name: 'activity-trends' }
@@ -275,10 +284,12 @@ export function parentView(view: View): View | null {
   }
 }
 
-/** عند تحديث الصفحة: المسودة ليست في العنوان، فتُستعاد من سجل المتصفح إن كانت للشاشة نفسها. */
-export function withSavedDraft(view: View, saved: View | undefined): View {
-  if (view.name !== 'product-form' || saved?.name !== 'product-form' || !saved.draft) return view;
-  return viewToPath(saved) === viewToPath(view) ? { ...view, draft: saved.draft } : view;
+/** عند تحديث الصفحة: المسودة وفترة التقرير ليستا في العنوان، فتُستعادان من سجل المتصفح إن كانتا للشاشة نفسها. */
+export function withSavedState(view: View, saved: View | undefined): View {
+  if (!saved || viewToPath(saved) !== viewToPath(view)) return view;
+  if (view.name === 'product-form' && saved.name === 'product-form' && saved.draft) return { ...view, draft: saved.draft };
+  if (view.name === 'user-report' && saved.name === 'user-report' && saved.period) return { ...view, period: saved.period };
+  return view;
 }
 
 export function RouterProvider({ initial, children }: { initial: View; children: React.ReactNode }) {
@@ -286,7 +297,7 @@ export function RouterProvider({ initial, children }: { initial: View; children:
     if (typeof window === 'undefined') return [initial];
     const v = pathToView(window.location.pathname, window.location.search);
     const saved = (window.history.state as Record<string, View[] | undefined> | null)?.[HISTORY_KEY];
-    return [v ? withSavedDraft(v, saved?.at(-1)) : initial];
+    return [v ? withSavedState(v, saved?.at(-1)) : initial];
   });
   const stackRef = useRef(stack);
   /** انتقال من نموذج فيه ما لم يُحفظ، ينتظر جواب المستخدم. */

@@ -122,19 +122,31 @@ describe('ملخصات الحسابات', () => {
     expect(e).toMatchObject({ total: 2, created: 1, deleted: 1, stores: 1, products: 1, branches: 0 });
   });
 
+  /** صفوف الدالة كما يرسلها الخادم: دفعة لكل طلب. */
+  const answerDaily = (rows: object[]) => {
+    const query = {
+      order: () => query,
+      range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
+    };
+    supabase.rpc.mockReturnValue(query);
+  };
+
   it('getActorDaily: صفوف اليوم الواحد تُجمع في عمود واحد، ومعها أعداد المتاجر والفروع والمنتجات', async () => {
-    supabase.rpc.mockResolvedValue({
-      data: [
-        { activity_day: '2026-09-02', entity_type: 'store', event_action: 'created', activity_count: 2 },
-        { activity_day: '2026-09-01', entity_type: 'product', event_action: 'updated', activity_count: 1 },
-        { activity_day: '2026-09-02', entity_type: 'product', event_action: 'deleted', activity_count: 3 },
-        { activity_day: '2026-09-02', entity_type: 'branch', event_action: 'created', activity_count: 1 },
-      ],
-      error: null,
-    });
+    answerDaily([
+      { activity_day: '2026-09-02', entity_type: 'store', event_action: 'created', activity_count: 2 },
+      { activity_day: '2026-09-01', entity_type: 'product', event_action: 'updated', activity_count: 1 },
+      { activity_day: '2026-09-02', entity_type: 'product', event_action: 'deleted', activity_count: 3 },
+      { activity_day: '2026-09-02', entity_type: 'branch', event_action: 'created', activity_count: 1 },
+    ]);
     expect(await getActorDaily({ actorId: 'e', ...range })).toEqual([
       { day: '2026-09-01', created: 0, updated: 1, deleted: 0, total: 1, stores: 0, branches: 0, products: 1 },
       { day: '2026-09-02', created: 3, updated: 0, deleted: 3, total: 6, stores: 2, branches: 1, products: 3 },
     ]);
+  });
+
+  it('getActorDaily: كل الصفوف، ولو فاقت سقف الرد الواحد', async () => {
+    const row = { activity_day: '2026-09-01', entity_type: 'product', event_action: 'created', activity_count: 1 };
+    answerDaily(Array.from({ length: 1200 }, () => row));
+    expect(await getActorDaily({ actorId: 'e', ...range })).toMatchObject([{ day: '2026-09-01', total: 1200 }]);
   });
 });

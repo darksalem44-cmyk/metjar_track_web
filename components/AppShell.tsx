@@ -391,7 +391,15 @@ function ViewRenderer({ profile, view }: { profile: Profile; view: View }) {
     case 'activity-trends':
       return <ActivityTrendsPage />;
     case 'user-report':
-      return <UserReport actorId={view.actorId} role={view.role} actorName={view.actorName ?? ''} actorEmail={view.actorEmail ?? ''} />;
+      return (
+        <UserReport
+          actorId={view.actorId}
+          role={view.role}
+          actorName={view.actorName ?? ''}
+          actorEmail={view.actorEmail ?? ''}
+          openingPeriod={view.period}
+        />
+      );
     case 'alerts':
       return <AlertsPage />;
     case 'alerts-archive':

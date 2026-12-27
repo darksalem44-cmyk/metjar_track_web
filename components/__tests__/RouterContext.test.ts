@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newProductDraft } from '@/lib/trendsy/draft';
-import { parentView, pathToView, viewToPath, withSavedDraft, type View } from '../RouterContext';
+import { parentView, pathToView, viewToPath, withSavedState, type View } from '../RouterContext';
 
 const open = (path: string) => {
   const url = new URL(path, 'https://app.test');
@@ -68,11 +68,20 @@ describe('مسودة الإضافة السريعة', () => {
   });
 
   it('تُستعاد بعد تحديث الصفحة للنموذج نفسه فقط', () => {
-    expect(withSavedDraft({ name: 'product-form', storeId: 's1' }, saved)).toEqual(saved);
+    expect(withSavedState({ name: 'product-form', storeId: 's1' }, saved)).toEqual(saved);
     const other: View = { name: 'product-form', storeId: 's2' };
-    expect(withSavedDraft(other, saved)).toBe(other);
+    expect(withSavedState(other, saved)).toBe(other);
     const list: View = { name: 'stores-list' };
-    expect(withSavedDraft(list, saved)).toBe(list);
-    expect(withSavedDraft(other, undefined)).toBe(other);
+    expect(withSavedState(list, saved)).toBe(list);
+    expect(withSavedState(other, undefined)).toBe(other);
   });
+});
+
+it('فترة تقرير الحساب: خارج العنوان، وتُستعاد بعد تحديث الصفحة للحساب نفسه', () => {
+  const report: View = { name: 'user-report', actorId: 'u1', role: 'employee' };
+  const saved: View = { ...report, period: { key: 'all', customFrom: '', customTo: '' } };
+  expect(viewToPath(saved)).toBe(viewToPath(report));
+  expect(withSavedState(report, saved)).toEqual(saved);
+  const other: View = { ...report, actorId: 'u2' };
+  expect(withSavedState(other, saved)).toBe(other);
 });

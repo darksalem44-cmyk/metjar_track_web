@@ -4,10 +4,9 @@ import { useMemo } from 'react';
 import FilterPills from '@/components/accounts/FilterPills';
 import { useKeptState } from '@/components/keptState';
 import { TextField } from '@/components/ui/fields';
-import { periodOptions } from '@/lib/constants';
 import { localDate } from '@/lib/format';
 import {
-  allPeriodOption,
+  activityPeriodOptions,
   periodId,
   periodLabel,
   resolvePeriod,
@@ -26,8 +25,10 @@ export interface PeriodState {
   label: string;
 }
 
-export function usePeriod(initial: ActivityPeriod): PeriodState {
-  const [selection, setSelection] = useKeptState<PeriodSelection>('period', { key: initial, customFrom: '', customTo: '' });
+const openingPeriod: PeriodSelection = { key: 'last7', customFrom: '', customTo: '' };
+
+export function usePeriod(initial: PeriodSelection = openingPeriod): PeriodState {
+  const [selection, setSelection] = useKeptState<PeriodSelection>('period', initial);
   const range = useMemo(() => resolvePeriod(selection, new Date()), [selection]);
   return { selection, setSelection, range, id: periodId(selection), label: periodLabel(selection) };
 }
@@ -35,18 +36,15 @@ export function usePeriod(initial: ActivityPeriod): PeriodState {
 /** أزرار الفترة، وحقلا التاريخ عند اختيار «مخصص». */
 export default function PeriodFilter({
   period: { selection, setSelection },
-  withAll,
 }: {
   period: PeriodState;
-  /** يضيف «الكل» (بلا حد زمني). */
-  withAll?: boolean;
 }) {
   const today = localDate(new Date());
   return (
     <div className="space-y-3">
       <FilterPills<ActivityPeriod>
         label="الفترة"
-        options={withAll ? [...periodOptions, allPeriodOption] : periodOptions}
+        options={activityPeriodOptions}
         value={selection.key}
         onChange={(key) => setSelection(selectPeriod(selection, key, new Date()))}
         className="overflow-x-auto pb-1"

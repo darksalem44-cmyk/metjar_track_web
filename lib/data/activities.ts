@@ -15,7 +15,7 @@ import { formatPrice, formatUnit } from '@/lib/format';
 import { formatProductPrice, parseOptions } from '@/lib/trendsy/options';
 import { productsText } from '@/lib/trendsy/storeStats';
 import { countText } from '@/lib/utils';
-import type { Row } from './base';
+import { fetchAllRows, type Row } from './base';
 
 /** الدور المخزَّن فعلياً في activity_events.actor_role هو واحد من هذه القيم الثلاث فقط. */
 export function normalizeRole(value: string | null | undefined): UserRole {
@@ -204,20 +204,26 @@ export async function getActorDaily(opts: {
   to: Date;
   timezone?: string;
 }): Promise<ActorDay[]> {
-  const { data, error } = await supabase.rpc('get_activity_daily_actor', {
-    p_actor_id: opts.actorId,
-    p_from_ts: toIso(opts.from),
-    p_to_ts: toIso(opts.to),
-    p_tz: opts.timezone ?? 'Asia/Damascus',
-  });
-  if (error) throw translateError(error);
-  if (!Array.isArray(data)) return [];
+  // تسعة صفوف في اليوم على الأكثر: «الكل» يتجاوز رداً واحداً مع الوقت
+  const rows = await fetchAllRows((from, to) =>
+    supabase
+      .rpc('get_activity_daily_actor', {
+        p_actor_id: opts.actorId,
+        p_from_ts: toIso(opts.from),
+        p_to_ts: toIso(opts.to),
+        p_tz: opts.timezone ?? 'Asia/Damascus',
+      })
+      .order('activity_day')
+      .order('entity_type')
+      .order('event_action')
+      .range(from, to),
+  );
 
   // الدالة ترجع صفاً لكل (يوم × نوع كيان × إجراء) بحقول
   // activity_day / entity_type / event_action / activity_count
   // — نجمعها حسب اليوم ليعمل مخطط الأعمدة الثلاثي.
   const byDay = new Map<string, ActorDay>();
-  for (const row of data as Row[]) {
+  for (const row of rows) {
     const day = String(row.activity_day ?? '').slice(0, 10);
     if (!day) continue;
     const p = byDay.get(day) ?? { day, created: 0, updated: 0, deleted: 0, total: 0, stores: 0, branches: 0, products: 0 };
@@ -420,12 +426,6 @@ const briefKeysByEntity: Record<ActivityEntityType, string[]> = {
   product: ['price', 'category', 'description'],
 };
 
-/** سطر مختصر يوضح ما تغيّر فعلاً في الحدث، مثل «العنوان: دمشق». */
-export function eventBriefDetail(rawDetails: unknown, entityType: ActivityEntityType): string {
-  const details = readEventDetails(rawDetails);
-  for (const key of briefKeysByEntity[entityType] ?? []) {
-    const value = formatDetailValue(key, details[key], details);
-    if (value !== '—') return `${detailLabel(key, entityType)}: ${value}`;
 /** «ربط التصنيفات» على المتجر: لقطته صف المتجر كما هو، وما جرى في bulk_*. */
 export const isCategoryMapping = (details: EventDetails) => details['bulk_action'] === 'assign_trendsy_category';
 
@@ -435,10 +435,16 @@ function mappingDetail(details: EventDetails): string {
   return `${category ? `القسم «${category}»` : 'منتجات بلا قسم'} إلى «${details['bulk_target'] ?? ''}»، ${products}`;
 }
 
+/** سطر مختصر يوضح ما تغيّر فعلاً في الحدث، مثل «العنوان: دمشق». */
+export function eventBriefDetail(rawDetails: unknown, entityType: ActivityEntityType): string {
+  const details = readEventDetails(rawDetails);
+  if (isCategoryMapping(details)) return mappingDetail(details);
+  for (const key of briefKeysByEntity[entityType] ?? []) {
+    const value = formatDetailValue(key, details[key], details);
+    if (value !== '—') return `${detailLabel(key, entityType)}: ${value}`;
   }
 
   const fallbackKey = Object.keys(details).find(
-  if (isCategoryMapping(details)) return mappingDetail(details);
     (k) => !hiddenDetailKeys.has(k) && formatDetailValue(k, details[k], details) !== '—',
   );
   if (!fallbackKey) return '';
@@ -465,17 +471,17 @@ export function eventName(ev: { entityName?: string; details?: EventDetails }): 
   return String(readEventDetails(ev.details)['name'] ?? '').trim();
 }
 
+/** «تعديل»، أو «ربط تصنيفات» لما يُسجَّل تعديلاً على المتجر وهو ربط أقسامه. */
+export function eventVerb(ev: { action: ActivityAction; details?: EventDetails }): string {
+  return isCategoryMapping(readEventDetails(ev.details)) ? 'ربط تصنيفات' : actionLabel(ev.action);
+}
+
 /** جملة الحدث الكاملة مثل «تعديل المتجر «متجر الساعة»». */
 export function eventPhrase(ev: {
   action: ActivityAction;
   entityType: ActivityEntityType;
   entityName?: string;
   details?: EventDetails;
-/** «تعديل»، أو «ربط تصنيفات» لما يُسجَّل تعديلاً على المتجر وهو ربط أقسامه. */
-export function eventVerb(ev: { action: ActivityAction; details?: EventDetails }): string {
-  return isCategoryMapping(readEventDetails(ev.details)) ? 'ربط تصنيفات' : actionLabel(ev.action);
-}
-
 }): string {
   const name = eventName(ev);
   return `${eventVerb(ev)} ${entityLabel(ev.entityType)}${name ? ` «${name}»` : ''}`;

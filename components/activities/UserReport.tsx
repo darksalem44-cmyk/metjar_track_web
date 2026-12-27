@@ -25,6 +25,7 @@ import { useLoad } from '@/components/accounts/useLoad';
 import { ActionTotals, EventRow, SectionTitle } from './ActivityParts';
 import ActivityTimeline from './ActivityTimeline';
 import { AXIS_LINE, AXIS_TICK, CHART_MARGIN, TOOLTIP_CURSOR, TOOLTIP_STYLE } from './chartStyle';
+import type { PeriodSelection } from './period';
 import PeriodFilter, { usePeriod } from './PeriodFilter';
 
 const BARS = [
@@ -38,14 +39,17 @@ export default function UserReport({
   role,
   actorName,
   actorEmail,
+  openingPeriod,
 }: {
   actorId: string;
   role: UserRole | string;
   actorName: string;
   actorEmail: string;
+  /** فترة القائمة التي فُتح منها التقرير: العدد فيها هو ما يشرحه. */
+  openingPeriod?: PeriodSelection;
 }) {
   const router = useRouter();
-  const period = usePeriod('last7');
+  const period = usePeriod(openingPeriod);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [detailEvent, setDetailEvent] = useState<ActivityEvent | null>(null);
 

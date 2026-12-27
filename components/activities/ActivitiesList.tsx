@@ -44,7 +44,7 @@ export default function ActivitiesList({ type }: { type?: 'merchants' | 'employe
 
 function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
   const router = useRouter();
-  const period = usePeriod('last7');
+  const period = usePeriod();
   const [scope, setScope] = useKeptState<AccountScope>('scope', initialScope);
   const [status, setStatus] = useKeptState<AccountFilter>('status', 'all');
   const [search, setSearch] = useKeptState('search', '');
@@ -78,7 +78,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
   const narrowed = search.trim() !== '' || status !== 'all' || scope !== 'all';
 
   const openReport = (a: ActorWithProfile) => {
-    router.push({ name: 'user-report', actorId: a.id, role: a.role, actorName: a.fullName, actorEmail: a.email ?? '' });
+    router.push({ name: 'user-report', actorId: a.id, role: a.role, actorName: a.fullName, actorEmail: a.email ?? '', period: period.selection });
   };
 
   return (
@@ -92,7 +92,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
       </div>
 
       <div className="mb-4">
-        <PeriodFilter period={period} withAll />
+        <PeriodFilter period={period} />
       </div>
 
       {!loading && !error && <ActionTotals counts={totals} className="mb-4" />}

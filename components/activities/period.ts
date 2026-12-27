@@ -3,7 +3,7 @@ import type { PeriodKey } from '@/lib/types';
 import { localDate } from '@/lib/format';
 import { formatDateLocal, getPeriodRange } from '@/lib/utils';
 
-/** الفترات المشتركة مع الموبايل، و«الكل» في قائمة الحسابات. */
+/** الفترات المشتركة مع الموبايل. */
 export type ActivityPeriod = PeriodKey | 'all';
 
 export interface PeriodSelection {
@@ -19,7 +19,10 @@ export interface DateRange {
   to: Date;
 }
 
-export const allPeriodOption: { value: ActivityPeriod; label: string } = { value: 'all', label: 'الكل' };
+export const activityPeriodOptions: { value: ActivityPeriod; label: string }[] = [
+  ...periodOptions,
+  { value: 'all', label: 'الكل' },
+];
 
 function localMidnight(value: string, addDays = 0): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -66,5 +69,5 @@ export function periodLabel(selection: PeriodSelection): string {
     const [from, to] = bounds.map((value) => formatDateLocal(localMidnight(value)!));
     return from === to ? from : `${from} – ${to}`;
   }
-  return [...periodOptions, allPeriodOption].find((o) => o.value === selection.key)?.label ?? '';
+  return activityPeriodOptions.find((o) => o.value === selection.key)?.label ?? '';
 }
