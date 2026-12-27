@@ -448,6 +448,57 @@ describe('buildAlerts', () => {
     });
   });
 
+  it('ما سبق الحذف على الكيان نفسه محذوف أيضاً، دون غيره', () => {
+    const alerts = buildAlerts([
+      eventRow({ id: 'delete', event_action: 'deleted' }),
+      eventRow({ id: 'before' }),
+      eventRow({ id: 'other', entity_id: 's2' }),
+      eventRow({ id: 'no-id', entity_id: null }),
+    ]);
+    expect(alerts.map((a) => [a.id, a.deleted, a.action])).toEqual([
+      ['delete', true, 'deleted'],
+      ['before', true, 'created'],
+      ['other', false, 'created'],
+      ['no-id', false, 'created'],
+    ]);
+  });
+
+  it('ما استُعيد بعد حذفه يُفتح', () => {
+    const at = (hour: number) => `2026-09-22T0${hour}:00:00`;
+    const alerts = buildAlerts([
+      eventRow({ id: 'edit', event_action: 'updated', event_at: at(3) }),
+      eventRow({ id: 'delete', event_action: 'deleted', event_at: at(2) }),
+      eventRow({ id: 'create', event_at: at(1) }),
+    ]);
+    expect(alerts.map((a) => a.deleted)).toEqual([false, true, false]);
+  });
+
+  it('عدة أقسام رُبطت معاً: «ربط تصنيفات» لا «تعديلات»، ومع تعديل آخر «تعديلات»', () => {
+    const mapping = (id: string, category: string) =>
+      eventRow({
+        id,
+        event_action: 'updated',
+        details: {
+          name: 'متجر النور',
+          bulk_action: 'assign_trendsy_category',
+          bulk_category: category,
+          bulk_target: 'أزياء',
+          bulk_count: 3,
+        },
+      });
+    const mappings = [mapping('m1', 'ألبسة'), mapping('m2', 'أحذية')];
+    const [group, ...rest] = groupNearbyAlerts(buildAlerts(mappings));
+    expect(rest).toEqual([]);
+    expect(group).toMatchObject({
+      title: 'ربط تصنيفات المتجر «متجر النور»',
+      count: 2,
+      detail: 'القسم «ألبسة» إلى «أزياء»، 3 منتجات',
+      extraDetails: ['القسم «أحذية» إلى «أزياء»، 3 منتجات'],
+    });
+    const edit = eventRow({ id: 'e', event_action: 'updated' });
+    expect(groupNearbyAlerts(buildAlerts([...mappings, edit]))[0].title).toBe('3 تعديلات على المتجر «متجر النور»');
+  });
+
   it('حذف فرع: قاعدته وstoreId لفتح تفاصيله', () => {
     const details = { name: 'فرع المزة', store_id: 'parent-store' };
     const [built] = buildAlerts([eventRow({ event_action: 'deleted', entity_type: 'branch', entity_id: 'b1', details })]);

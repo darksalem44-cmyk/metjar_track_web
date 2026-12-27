@@ -13,6 +13,7 @@ import {
   eventBriefDetail,
   eventName,
   eventPhrase,
+  isCategoryMapping,
   eventsText,
   readEventDetails,
 } from './data/activities';
@@ -28,7 +29,9 @@ export interface AdminAlert {
   entityType: ActivityEntityType;
   entityId?: string;
   entityName: string;
-  /** الكيان محذوف — لا يمكن فتح صفحته */
+  /** «ربط التصنيفات» لا تعديل المتجر، وكذلك كل ما دُمج في هذا التنبيه */
+  isCategoryMapping?: boolean;
+  /** حُذف الكيان في هذا الحدث أو بعده — لا يمكن فتح صفحته */
   deleted: boolean;
   /** معرّف المتجر الأب من اللقطة (لفتح تفاصيل فرع) */
   storeId?: string;
@@ -478,6 +481,12 @@ export function buildAlerts(
 ): AdminAlert[] {
   const actors = opts.actors ?? new Map<string, AlertActor>();
   const previousPrices = opts.previousPrices ?? {};
+  // آخر حدث على الكيان يقول أهو محذوف: ما سبق الحذف يُقرأ معه، وما استُعيد بعده ليس محذوفاً
+  const newest = new Map<string, AlertEventRow>();
+  for (const row of rows) {
+    const known = row.entity_id ? newest.get(row.entity_id) : row;
+    if (row.entity_id && (!known || Date.parse(row.event_at) > Date.parse(known.event_at))) newest.set(row.entity_id, row);
+  }
 
   return rows.map((row) => {
     const event = {
@@ -495,6 +504,7 @@ export function buildAlerts(
     const actor = row.actor_id ? actors.get(row.actor_id) : undefined;
 
     return {
+      ...(isCategoryMapping(details) && { isCategoryMapping: true }),
       id: row.id,
       severity: alertSeverity(row.event_action, priceChanged),
       rule: alertRuleKey(row.event_action, row.entity_type, priceChanged),
@@ -502,7 +512,7 @@ export function buildAlerts(
       entityType: row.entity_type,
       entityId: row.entity_id ?? undefined,
       entityName: eventName(event),
-      deleted: row.event_action === 'deleted',
+      deleted: row.event_action === 'deleted' || (!!row.entity_id && newest.get(row.entity_id)?.event_action === 'deleted'),
       storeId: typeof details['store_id'] === 'string' ? details['store_id'] : undefined,
       actorId: row.actor_id ?? undefined,
       actorName: actor?.fullName ?? 'مستخدم غير معروف',
@@ -815,12 +825,14 @@ export function groupNearbyAlerts(
       .filter((text, index, list) => !!text && text !== detail && list.indexOf(text) === index)
       .slice(0, 3);
 
+    const isMapping = !!group.isCategoryMapping && !!alert.isCategoryMapping;
     const updates = countText(count, 'تعديل واحد', 'تعديلان', 'تعديلات', 'تعديلاً', 'تعديل');
     groups[open.position] = {
       ...group,
       severity: promoted ? alert.severity : group.severity,
       detail,
-      title: `${updates} على ${entityLabel(alert.entityType)}${name ? ` «${name}»` : ''}`,
+      title: isMapping ? group.title : `${updates} على ${entityLabel(alert.entityType)}${name ? ` «${name}»` : ''}`,
+      isCategoryMapping: isMapping,
       count,
       extraDetails,
       actorNames,

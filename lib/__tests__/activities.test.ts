@@ -36,6 +36,23 @@ describe('eventPhrase', () => {
     );
   });
 
+  it('ربط التصنيفات: ما رُبط وبماذا، لا «تعديل» وعنوان المتجر', () => {
+    const mapping = {
+      name: 'متجر النور',
+      address: 'دمشق',
+      bulk_action: 'assign_trendsy_category',
+      bulk_category: 'ألبسة',
+      bulk_target: 'أزياء › نساء',
+      bulk_count: 12,
+    };
+    const event = { action: 'updated', entityType: 'store', details: mapping } as const;
+    expect(eventPhrase(event)).toBe('ربط تصنيفات المتجر «متجر النور»');
+    expect(eventBriefDetail(mapping, 'store')).toBe('القسم «ألبسة» إلى «أزياء › نساء»، 12 منتجاً');
+    expect(eventBriefDetail({ ...mapping, bulk_category: '', bulk_count: 1 }, 'store')).toBe(
+      'منتجات بلا قسم إلى «أزياء › نساء»، منتج واحد',
+    );
+  });
+
   it('حذف بلا اسم', () => {
     expect(eventPhrase({ action: 'deleted', entityType: 'product', details: {} })).toBe('حذف المنتج');
   });

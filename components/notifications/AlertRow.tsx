@@ -22,6 +22,7 @@ import {
   severityTones,
   type AdminAlert,
 } from '@/lib/notifications';
+import { entityLabel } from '@/lib/data/activities';
 import { cn, relativeTime } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { Chip } from '@/components/ui/controls';
@@ -107,7 +108,8 @@ export default function AlertRow({ alert }: { alert: AdminAlert }) {
         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
           <span className="flex items-center gap-1 text-[10.5px] text-[var(--text-muted)]">
             <EntityIcon alert={alert} />
-            {alert.deleted ? 'محذوف' : 'موجود'}
+            {/* حذف أقدم مما قُرئ لا يُعرف، فلا يُقال «موجود» */}
+            {alert.deleted ? 'محذوف' : entityLabel(alert.entityType)}
           </span>
           <span className="text-[10.5px] text-[var(--text-muted)]">
             {actorText}

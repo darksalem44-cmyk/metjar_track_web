@@ -13,6 +13,7 @@ import type {
 import { currencyLabels, translateError, unitLabels, walletNames, weekDayLabels } from '@/lib/constants';
 import { formatPrice, formatUnit } from '@/lib/format';
 import { formatProductPrice, parseOptions } from '@/lib/trendsy/options';
+import { productsText } from '@/lib/trendsy/storeStats';
 import { countText } from '@/lib/utils';
 import type { Row } from './base';
 
@@ -425,9 +426,19 @@ export function eventBriefDetail(rawDetails: unknown, entityType: ActivityEntity
   for (const key of briefKeysByEntity[entityType] ?? []) {
     const value = formatDetailValue(key, details[key], details);
     if (value !== '—') return `${detailLabel(key, entityType)}: ${value}`;
+/** «ربط التصنيفات» على المتجر: لقطته صف المتجر كما هو، وما جرى في bulk_*. */
+export const isCategoryMapping = (details: EventDetails) => details['bulk_action'] === 'assign_trendsy_category';
+
+function mappingDetail(details: EventDetails): string {
+  const category = String(details['bulk_category'] ?? '').trim();
+  const products = productsText(Number(details['bulk_count'] ?? 0));
+  return `${category ? `القسم «${category}»` : 'منتجات بلا قسم'} إلى «${details['bulk_target'] ?? ''}»، ${products}`;
+}
+
   }
 
   const fallbackKey = Object.keys(details).find(
+  if (isCategoryMapping(details)) return mappingDetail(details);
     (k) => !hiddenDetailKeys.has(k) && formatDetailValue(k, details[k], details) !== '—',
   );
   if (!fallbackKey) return '';
@@ -460,9 +471,14 @@ export function eventPhrase(ev: {
   entityType: ActivityEntityType;
   entityName?: string;
   details?: EventDetails;
+/** «تعديل»، أو «ربط تصنيفات» لما يُسجَّل تعديلاً على المتجر وهو ربط أقسامه. */
+export function eventVerb(ev: { action: ActivityAction; details?: EventDetails }): string {
+  return isCategoryMapping(readEventDetails(ev.details)) ? 'ربط تصنيفات' : actionLabel(ev.action);
+}
+
 }): string {
   const name = eventName(ev);
-  return `${actionLabel(ev.action)} ${entityLabel(ev.entityType)}${name ? ` «${name}»` : ''}`;
+  return `${eventVerb(ev)} ${entityLabel(ev.entityType)}${name ? ` «${name}»` : ''}`;
 }
 
 export function entityLabel(entityType: ActivityEntityType): string {

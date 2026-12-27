@@ -1,6 +1,7 @@
 import { PenLine, PlusCircle, Trash2 } from 'lucide-react';
 import { Chip } from '@/components/ui/controls';
-import { actionLabel, entityLabel, eventBriefDetail, eventName } from '@/lib/data/activities';
+import { actionLabel, entityLabel, eventBriefDetail, eventName, eventVerb } from '@/lib/data/activities';
+import { formatNumber } from '@/lib/format';
 import type { ActionSums } from '@/lib/trends';
 import type { ActivityAction, ActivityEvent } from '@/lib/types';
 import { cn, relativeTime } from '@/lib/utils';
@@ -33,7 +34,7 @@ export function ActionTotals({
     <div className={cn('grid grid-cols-2 sm:grid-cols-4 gap-2.5', className)}>
       {tiles.map(([key, label]) => (
         <div key={key} className="card p-3 text-center">
-          <p className={cn('text-[20px] font-bold leading-none tnum', statTones[key])}>{counts[key]}</p>
+          <p className={cn('text-[20px] font-bold leading-none tnum', statTones[key])}>{formatNumber(counts[key])}</p>
           <p className="text-[10.5px] text-[var(--text-secondary)] mt-1.5">{label}</p>
         </div>
       ))}
@@ -68,7 +69,7 @@ export function EventRow({ event, onOpen }: { event: ActivityEvent; onOpen: (eve
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-bold text-[var(--text)] break-words">
-          {actionLabel(event.action)}{' '}
+          {eventVerb(event)}{' '}
           <span className="font-normal text-[var(--text-secondary)]">{entityLabel(event.entityType)}</span>
           {name && ` «${name}»`}
         </span>
