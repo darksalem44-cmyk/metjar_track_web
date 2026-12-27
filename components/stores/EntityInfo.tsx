@@ -16,6 +16,7 @@ import { customFieldEntries } from '@/lib/custom-fields';
 import { toastError, toastSuccess } from '@/lib/toast';
 import type { Product } from '@/lib/types';
 import { useTrendsyReference } from '@/lib/useTrendsyReference';
+import { formatNumber } from '@/lib/format';
 import { formatDateTime, relativeTime } from '@/lib/utils';
 import { formatHours, whatsappUrl } from './entityText';
 
@@ -232,7 +233,7 @@ export function ProductsSection({
         <h3 className="flex items-center gap-2 text-[14px] font-bold text-[var(--text)]">
           <Package className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
           {title}
-          <Chip tone="neutral" label={count} />
+          <Chip tone="neutral" label={formatNumber(count)} />
         </h3>
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={onAdd} icon={<Plus className="h-4 w-4" />}>

@@ -7,6 +7,7 @@ import { managerItems } from '@/components/navItems';
 import LogoutDialog from '@/components/auth/LogoutDialog';
 import { updateProfileName } from '@/lib/data/profiles';
 import { roleLabels } from '@/lib/constants';
+import { formatNumber } from '@/lib/format';
 import { ACCOUNT_NAME_MAX, nameValidator } from '@/lib/utils';
 import { toastError, toastSuccess } from '@/lib/toast';
 import { Avatar, Button, PageHeader, StatCard, Toggle } from '@/components/ui/controls';
@@ -39,7 +40,7 @@ export default function ProfilePage() {
   const { canInstall, install } = useInstall();
   const standalone = useSyncExternalStore(subscribeDisplayMode, isStandalone, () => false);
   const totals = useStoreTotals(profile);
-  const totalValue = (value?: number) => value ?? (totals.error ? '—' : '…');
+  const totalValue = (value?: number) => (value === undefined ? (totals.error ? '—' : '…') : formatNumber(value));
 
   // تزامن العرض مع البروفايل القادم من السياق (بعد الحفظ أو التعديل من صفحة الحسابات)
   const [syncedName, setSyncedName] = useState(profile.fullName);

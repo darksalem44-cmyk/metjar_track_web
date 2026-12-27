@@ -39,6 +39,7 @@ import { fetchReadiness, type StoreReadiness } from '@/lib/data/trendsy';
 import { categoryName, marketName } from '@/lib/trendsy/reference';
 import type { Branch, Product, Store } from '@/lib/types';
 import { useTrendsyReference } from '@/lib/useTrendsyReference';
+import { formatNumber } from '@/lib/format';
 import { countText, formatDistanceText, relativeTime } from '@/lib/utils';
 import {
   ContactTiles,
@@ -255,7 +256,7 @@ function TrendsyActions({
         <LinkRow
           onClick={() => router.push({ name: 'products', scope: { type: 'store', storeId }, status: 'ready' })}
         >
-          جاهز لترندسي: {readiness.ready} من {countText(readiness.total, 'منتج واحد', 'منتجين', 'منتجات', 'منتجاً', 'منتج')}
+          جاهز لترندسي: {formatNumber(readiness.ready)} من {countText(readiness.total, 'منتج واحد', 'منتجين', 'منتجات', 'منتجاً', 'منتج')}
         </LinkRow>
       )}
       {readiness === null && (

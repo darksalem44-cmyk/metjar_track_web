@@ -7,6 +7,7 @@ import { fetchAllAccounts } from '@/lib/data/accounts';
 import { eventsText, getActorSummariesForActors, zeroSummary } from '@/lib/data/activities';
 import { cacheKey, cachedLoad } from '@/lib/cache';
 import type { AccountFilter, ActorSummary, ActorWithProfile } from '@/lib/types';
+import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { BarChart3, CalendarRange, TrendingUp, Users } from 'lucide-react';
 import { CenteredSpinner, EmptyState } from '@/components/ui/controls';
@@ -168,7 +169,7 @@ function AccountActivities({ initialScope }: { initialScope: AccountScope }) {
 function Count({ label, value, primary, className }: { label: string; value: number; primary?: boolean; className?: string }) {
   return (
     <div className={cn('text-center', className)}>
-      <p className={cn('text-[18px] font-bold leading-none tnum', primary ? 'text-[var(--primary)]' : 'text-[var(--text)]')}>{value}</p>
+      <p className={cn('text-[18px] font-bold leading-none tnum', primary ? 'text-[var(--primary)]' : 'text-[var(--text)]')}>{formatNumber(value)}</p>
       <p className="text-[10px] text-[var(--text-secondary)] mt-1">{label}</p>
     </div>
   );

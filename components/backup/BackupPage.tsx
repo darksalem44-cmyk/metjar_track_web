@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useProfile } from '@/components/ProfileContext';
 import { Button, InfoCard, PageHeader } from '@/components/ui/controls';
+import { formatNumber } from '@/lib/format';
 import { formatDateTime, relativeTime } from '@/lib/utils';
 import { toastError, toastSuccess } from '@/lib/toast';
 import {
@@ -238,7 +239,7 @@ export default function BackupPage() {
               <p className="text-[13px] font-bold text-[var(--text)]">جارٍ إنشاء النسخة الاحتياطية…</p>
               <p className="text-[12px] text-[var(--text-secondary)] mt-1">
                 {job.totalItems > 0
-                  ? `تمت معالجة ${job.processedItems} من ${job.totalItems} عنصراً`
+                  ? `تمت معالجة ${formatNumber(job.processedItems)} من ${formatNumber(job.totalItems)} عنصراً`
                   : 'بانتظار أول تقرير تقدّم من الخادم…'}
               </p>
               {job.totalItems > 0 && (

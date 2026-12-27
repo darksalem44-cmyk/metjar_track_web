@@ -12,6 +12,7 @@ import {
   type ActorDay,
 } from '@/lib/data/activities';
 import type { ActivityEvent, UserRole } from '@/lib/types';
+import { formatNumber } from '@/lib/format';
 import { sumActions } from '@/lib/trends';
 import { formatDateTime } from '@/lib/utils';
 import { Box, CalendarDays, Clock, History, Split, Store as StoreIcon } from 'lucide-react';
@@ -141,7 +142,7 @@ function EntityCount({ icon, label, value }: { icon: React.ReactNode; label: str
     <div className="flex items-center gap-2 card p-3">
       <span className="text-[var(--primary)] shrink-0">{icon}</span>
       <div>
-        <p className="text-[14px] font-bold text-[var(--text)] leading-none tnum">{value}</p>
+        <p className="text-[14px] font-bold text-[var(--text)] leading-none tnum">{formatNumber(value)}</p>
         <p className="text-[10px] text-[var(--text-secondary)] mt-1">{label}</p>
       </div>
     </div>
