@@ -147,6 +147,29 @@ describe('entityErrors', () => {
     expect(entityWarnings(storeDraft(store), storeDraft(store))).toEqual({});
   });
 
+  it('الإغلاق بعد الافتتاح حتى آخر اليوم، والوقت الواحد يكفي', () => {
+    const closeAt = 'اختر وقتاً بعد الافتتاح، حتى 11:59 م';
+    for (const hours of [['11:00', '07:00'], ['11:00', '11:00'], ['10:00', '00:00']]) {
+      expect(check({ openAt: hours[0], closeAt: hours[1] })).toEqual({ closeAt });
+    }
+    for (const hours of [['09:30', '10:00'], ['10:00', '23:59'], ['10:00', ''], ['', '07:00']]) {
+      expect(check({ openAt: hours[0], closeAt: hours[1] })).toBeNull();
+    }
+  });
+
+  it('ساعات محفوظة مقلوبة: تنبيه إلى أن يغيّرها المستخدم، وتغيير أحد الوقتين يفحصهما', () => {
+    const opened = storeDraft({ ...store, openAt: '11:00:00', closeAt: '07:00:00' });
+    const closeAt = 'اختر وقتاً بعد الافتتاح، حتى 11:59 م';
+    const renamed = { ...opened, name: 'النور الجديد' };
+    expect(entityErrors(renamed, 'اسم المتجر', opened)).toBeNull();
+    expect(entityWarnings(renamed, opened)).toEqual({ closeAt });
+
+    const moved = { ...opened, openAt: '10:00' };
+    expect(entityErrors(moved, 'اسم المتجر', opened)).toEqual({ closeAt });
+    expect(entityWarnings(moved, opened)).toEqual({});
+    expect(entityErrors({ ...opened, closeAt: '19:00' }, 'اسم المتجر', opened)).toBeNull();
+  });
+
   it('الاسم مطلوب', () => {
     expect(check({ name: ' ' })).toEqual({ name: 'اسم المتجر مطلوب' });
   });

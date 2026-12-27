@@ -29,12 +29,14 @@ interface SectionProps {
   update: (patch: Partial<EntityDraft>) => void;
 }
 
+type CheckedProps = SectionProps & { errors: EntityErrors; warnings: EntityWarnings };
+
 export function PhoneAndAddress({
   draft,
   update,
   errors,
   warnings,
-}: SectionProps & { errors: EntityErrors; warnings: EntityWarnings }) {
+}: CheckedProps) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <TextField
@@ -59,30 +61,56 @@ export function PhoneAndAddress({
   );
 }
 
-function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+function TimeField({
+  label,
+  value,
+  onChange,
+  ...messages
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  hint?: string;
+}) {
   return (
-    <div className="relative min-w-0">
-      <TextField label={label} type="time" value={value} onChange={(e) => onChange(e.target.value)} className="pe-9" />
-      {value && (
-        <button
-          type="button"
-          onClick={() => onChange('')}
-          aria-label={`مسح ${label}`}
-          className="absolute bottom-2 end-2 grid h-6 w-6 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-90"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
+    <div className="min-w-0">
+      <TextField
+        {...messages}
+        label={label}
+        type="time"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="pe-9"
+        trailing={
+          value && (
+            <button
+              type="button"
+              onClick={() => onChange('')}
+              aria-label={`مسح ${label}`}
+              className="absolute end-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-variant)] hover:text-[var(--text)] active:scale-90"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )
+        }
+      />
     </div>
   );
 }
 
-export function HoursSection({ draft, update }: SectionProps) {
+export function HoursSection({ draft, update, errors, warnings }: CheckedProps) {
   return (
     <FormSection title="ساعات العمل" icon={<Clock />}>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(8.25rem,1fr))] gap-4">
         <TimeField label="وقت الافتتاح" value={draft.openAt} onChange={(openAt) => update({ openAt })} />
-        <TimeField label="وقت الإغلاق" value={draft.closeAt} onChange={(closeAt) => update({ closeAt })} />
+        <TimeField
+          label="وقت الإغلاق"
+          value={draft.closeAt}
+          onChange={(closeAt) => update({ closeAt })}
+          error={errors.closeAt}
+          hint={warnings.closeAt}
+        />
       </div>
     </FormSection>
   );

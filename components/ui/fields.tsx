@@ -67,12 +67,15 @@ export function TextField({
   required,
   className,
   id,
+  trailing,
   ...rest
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   label?: string;
   error?: string | null;
   hint?: string;
   required?: boolean;
+  /** زر فوق آخر الحقل. */
+  trailing?: React.ReactNode;
 }) {
   const field = useFieldIds(id);
   return (
@@ -84,13 +87,16 @@ export function TextField({
       hint={hint}
       required={required}
     >
-      <input
-        id={field.id}
-        className={fieldBase(!!error, className)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? field.messageId : undefined}
-        {...rest}
-      />
+      <div className="relative">
+        <input
+          id={field.id}
+          className={fieldBase(!!error, className)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? field.messageId : undefined}
+          {...rest}
+        />
+        {trailing}
+      </div>
     </FieldShell>
   );
 }

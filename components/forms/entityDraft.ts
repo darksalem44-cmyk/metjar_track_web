@@ -39,13 +39,13 @@ export type EntityRow = Pick<
   | 'paymeraQrImageUrl' | 'customFields'
 >;
 
-export type EntityErrors = Partial<Record<'name' | 'phone' | 'address' | 'contactName' | WalletKey, string>> & {
+export type EntityErrors = Partial<Record<'name' | 'phone' | 'address' | 'contactName' | 'closeAt' | WalletKey, string>> & {
   /** رسالة كل صف من الحقول المخصّصة، بترتيبها. */
   customFields?: (string | null)[];
 };
 
 /** تنبيهات لا توقف الحفظ. */
-export type EntityWarnings = Pick<EntityErrors, 'phone' | 'contactName'>;
+export type EntityWarnings = Pick<EntityErrors, 'phone' | 'contactName' | 'closeAt'>;
 
 /** contactName في المتجر وحده. */
 type CheckedDraft = EntityDraft & { contactName?: string };
@@ -100,11 +100,17 @@ function contactNameError(contactName = ''): string | null {
   return [...contactName.trim()].length > CONTACT_NAME_MAX ? `حتى ${CONTACT_NAME_MAX} حرفاً` : null;
 }
 
-/** هاتف أو اسم مسؤول محفوظ من قبل لا يقبله ترندسي: ما دام المستخدم لم يغيّره يُنبَّه عليه ولا يوقف الحفظ. */
+/** ترندسي لا يقبل إغلاقاً عند الافتتاح أو قبله، ولا بعد منتصف الليل. الوقتان «HH:MM». */
+function closeAtError({ openAt, closeAt }: CheckedDraft): string | null {
+  return openAt && closeAt && closeAt <= openAt ? 'اختر وقتاً بعد الافتتاح، حتى 11:59 م' : null;
+}
+
+/** هاتف أو اسم مسؤول أو ساعات محفوظة من قبل لا يقبلها ترندسي: ما دام المستخدم لم يغيّرها يُنبَّه عليها ولا توقف الحفظ. */
 export function entityWarnings(draft: CheckedDraft, opened: CheckedDraft): EntityWarnings {
   return {
     phone: (draft.phone === opened.phone && phoneValidator(draft.phone)) || undefined,
     contactName: (draft.contactName === opened.contactName && contactNameError(draft.contactName)) || undefined,
+    closeAt: (draft.openAt === opened.openAt && draft.closeAt === opened.closeAt && closeAtError(draft)) || undefined,
   };
 }
 
@@ -119,6 +125,7 @@ export function entityErrors(draft: CheckedDraft, nameLabel: string, opened: Che
     phone: warnings.phone ? null : phoneValidator(draft.phone),
     contactName: warnings.contactName ? null : contactNameError(draft.contactName),
     address: draft.address.trim() ? addressValidator(draft.address) : null,
+    closeAt: warnings.closeAt ? null : closeAtError(draft),
     shamcash: walletError('shamcash', draft.shamcash),
     paymera: walletError('paymera', draft.paymera),
     customFields: customFieldErrors(draft.customFields),

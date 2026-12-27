@@ -127,7 +127,7 @@ function BranchFormBody({ storeId, title, original }: { storeId: string; title: 
           )}
         </FormSection>
 
-        <HoursSection draft={draft} update={update} />
+        <HoursSection draft={draft} update={update} errors={errors} warnings={warnings} />
         <LocationSection
           value={draft.position}
           onChange={(position) => update({ position })}
