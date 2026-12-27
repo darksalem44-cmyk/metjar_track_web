@@ -134,7 +134,8 @@ describe('النماذج', () => {
 
 it('رمز QR: يحتاج سجلاً تجارياً، والتعديل لمن يملكه', () => {
   const withRegister = html(employee, <StoreQr store={{ ...store, commercialRegister: ' 12/34 ' }} />);
-  expect(withRegister).toContain('https://trendsy.com/public/qr/12-34');
+  expect(withRegister).toContain('https://trend-sy.com/');
+  expect(withRegister).not.toContain('public/qr');
   expect(withRegister).toContain('<canvas');
   expect(text(html(manager, <StoreQr store={store} />))).toMatch(/لا يوجد سجل تجاري.*تعديل المتجر/);
   expect(text(html(employee, <StoreQr store={store} />))).not.toContain('تعديل المتجر');

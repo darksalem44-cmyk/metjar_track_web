@@ -6,7 +6,7 @@ import { useRecord } from '@/components/forms/useRecord';
 import { useProfile } from '@/components/ProfileContext';
 import { useRouter } from '@/components/RouterContext';
 import { Button, CenteredSpinner, EmptyState, PageHeader } from '@/components/ui/controls';
-import { QrDisplay, qrUrlFromCommercialRegister } from '@/components/ui/qr';
+import { QrDisplay, STORE_QR_URL } from '@/components/ui/qr';
 import { canEditStore, fetchStoreById } from '@/lib/data/stores';
 import type { Store } from '@/lib/types';
 
@@ -34,8 +34,7 @@ export default function StoreQrPage({ storeId }: { storeId: string }) {
 export function StoreQr({ store }: { store: Store }) {
   const router = useRouter();
   const editable = canEditStore(useProfile());
-  const url = qrUrlFromCommercialRegister(store.commercialRegister);
-  if (!url) {
+  if (!store.commercialRegister?.trim()) {
     return (
       <div className="card">
         <EmptyState
@@ -62,9 +61,9 @@ export function StoreQr({ store }: { store: Store }) {
     <div className="card p-6 text-center">
       <h2 className="break-words text-[15px] font-bold text-[var(--text)]">{store.name}</h2>
       <p className="mb-5 mt-1 text-[12px] text-[var(--text-secondary)]">السجل التجاري: <bdi dir="ltr">{store.commercialRegister}</bdi></p>
-      <QrDisplay url={url} title={`رمز QR - ${store.name}`} fileName={`qr_${store.id}.png`} />
+      <QrDisplay url={STORE_QR_URL} title={`رمز QR - ${store.name}`} fileName={`qr_${store.id}.png`} />
       <p className="mt-4 text-[12px] leading-relaxed text-[var(--text-secondary)]">
-        شارك هذا الرمز مع عملائك للوصول المباشر إلى بيانات متجرك.
+        شارك هذا الرمز مع عملائك ليفتحوا موقع ترندسي.
       </p>
     </div>
   );

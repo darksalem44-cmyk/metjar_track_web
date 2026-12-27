@@ -13,10 +13,8 @@ const CANVAS_SIZE = 720;
 /** نسبة الشعار من عرض الرمز (كما في الموبايل). مستوى التصحيح H يحتمل ما يحجبه. */
 const LOGO_WIDTH = CANVAS_SIZE * 0.28;
 
-export function qrUrlFromCommercialRegister(commercialRegister?: string): string {
-  const register = commercialRegister?.trim();
-  return register ? `https://trendsy.com/public/qr/${register.replaceAll('/', '-')}` : '';
-}
+/** ما يفتحه رمز كل متجر: موقع ترندسي. الرابط نفسه في الموبايل (store_qr_page.dart). */
+export const STORE_QR_URL = 'https://trend-sy.com/';
 
 /** رمز QR بالشعار، مع نسخ رابطه وتنزيله ومشاركته صورة PNG. */
 export function QrDisplay({ url, title, fileName }: { url: string; title: string; fileName: string }) {
