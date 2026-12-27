@@ -340,6 +340,27 @@ it('تاجر بلا متجر وفشل عدّ متاجره: إعادة المحا
   expect(shown.page.all((n) => n.nodeName === 'BUTTON' && n.textContent === 'إضافة متجر').length).toBeGreaterThan(0);
 });
 
+it('بطاقة متجر بلا صور تعرض شعاره كاملاً، والصورة تتقدّم عليه', async () => {
+  const logo = 'https://img.test/logo.png';
+  const cover = 'https://img.test/cover.jpg';
+  const bare = { ...store, signageImageUrl: undefined, logoImageUrl: logo };
+  vi.mocked(fetchStores).mockResolvedValue({
+    items: [
+      { ...bare, id: 'logo-only', coverImageUrls: [] },
+      { ...bare, id: 'with-cover', coverImageUrls: [cover] },
+    ],
+    hasMore: false,
+  });
+  vi.mocked(countAllStores).mockResolvedValue(2);
+  await open(<StoresList />);
+  await vi.waitFor(() => expect(shown.page.all((n) => n.nodeName === 'IMG')).toHaveLength(2));
+  const images = shown.page.all((n) => n.nodeName === 'IMG').map((n) => [
+    n.attributes.get('src'),
+    (n.attributes.get('class') ?? '').includes('object-contain'),
+  ]);
+  expect(images).toEqual([[logo, true], [cover, false]]);
+});
+
 it('قائمة المتاجر تعدّ بنص البحث نفسه الذي تعرض به', async () => {
   vi.mocked(fetchStores).mockResolvedValue({ items: [], hasMore: false });
   vi.mocked(countAllStores).mockResolvedValue(0);

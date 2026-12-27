@@ -117,13 +117,18 @@ export default function StoresList() {
 }
 
 function StoreCard({ store, showDistance, onOpen }: { store: Store; showDistance: boolean; onOpen: () => void }) {
+  const photo = store.coverImageUrls[0] ?? store.signageImageUrl;
   return (
     <button type="button" onClick={onOpen} className="card card-hover group overflow-hidden text-start">
       <div className="h-32 overflow-hidden bg-[var(--surface-variant)]">
         <ResolvedImage
-          src={store.coverImageUrls[0] ?? store.signageImageUrl}
+          src={photo ?? store.logoImageUrl}
           alt={store.name}
-          className="h-full w-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]"
+          className={cn(
+            'h-full w-full transition-transform duration-[var(--dur-3)] ease-[var(--ease-out)] group-hover:scale-[1.04]',
+            // الشعار يظهر كاملاً على أرضية بيضاء: أغلب الشعارات شفافة وداكنة
+            !photo && store.logoImageUrl && 'bg-white object-contain p-3',
+          )}
         />
       </div>
       <div className="p-3.5">
